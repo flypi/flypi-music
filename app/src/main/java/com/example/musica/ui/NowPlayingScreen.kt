@@ -1,5 +1,6 @@
 package com.example.musica.ui
 
+import androidx.compose.ui.graphics.Brush
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,7 +76,16 @@ internal fun NowPlayingScreen(
         if (showLyrics) onLoadLyrics(song)
     }
     Surface(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.systemBarsPadding()) {
+        val colors = MaterialTheme.colorScheme
+        BoxWithConstraints(
+            Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(colors.primaryContainer.copy(alpha = 0.6f), colors.surface)
+                    )
+                )
+                .systemBarsPadding()
+        ) {
             // Acotada también por el alto para que entre en horizontal
             val coverSize = min(maxWidth - 48.dp, maxHeight * 0.45f)
             Column(
@@ -110,7 +120,8 @@ internal fun NowPlayingScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp)
                             .padding(bottom = 16.dp)
-                            .height(coverSize)
+                            // La letra usa más alto que la portada
+                            .height(this@BoxWithConstraints.maxHeight * 0.58f)
                     )
                 } else {
                     AsyncImage(

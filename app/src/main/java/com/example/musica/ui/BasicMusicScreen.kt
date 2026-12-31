@@ -1,8 +1,13 @@
 package com.example.musica.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,6 +77,14 @@ private enum class Tab(val label: String, val emptyText: String) {
     HISTORY("Historial", "Todavía no escuchaste nada"),
     PLAYLISTS("Playlists", "Todavía no tenés playlists"),
     DOWNLOADS("Descargas", "Todavía no descargaste nada")
+}
+
+private fun Tab.icon(): ImageVector = when (this) {
+    Tab.SEARCH -> Icons.Search
+    Tab.FAVORITES -> Icons.HeartOutline
+    Tab.HISTORY -> Icons.History
+    Tab.PLAYLISTS -> Icons.Queue
+    Tab.DOWNLOADS -> Icons.Download
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,24 +187,12 @@ fun BasicMusicScreen(
                     }) { Icon(Icons.Settings, "Ajustes") }
                     ThemeMenu(themeMode, onThemeModeChange)
                 }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Tab.entries.forEach {
-                        FilterChip(
-                            selected = tab == it,
-                            onClick = {
-                                focus.clearFocus()
-                                tab = it
-                            },
-                            label = { Text(it.label) }
-                        )
-                    }
-                }
+                Text(
+                    tab.label,
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
 
                 if (tab == Tab.SEARCH) Row(
                     Modifier.padding(12.dp),
@@ -341,18 +340,27 @@ fun BasicMusicScreen(
                         player = player,
                         favorite = it.url in favoriteUrls,
                         onToggleFavorite = { onToggleFavorite(it) },
-                        onAddToPlaylist = { songToAdd = it },
                         onPlayPause = onPlayPause,
-                        onSeek = onSeek,
-                        onPrevious = onPrevious,
                         onNext = onNext,
-                        onShuffle = onShuffle,
-                        onRepeat = onRepeat,
                         onOpen = {
                             focus.clearFocus()
                             overlay = Overlay.PLAYER
                         }
                     )
+                }
+
+                NavigationBar {
+                    Tab.entries.forEach {
+                        NavigationBarItem(
+                            selected = tab == it,
+                            onClick = {
+                                focus.clearFocus()
+                                tab = it
+                            },
+                            icon = { Icon(it.icon(), contentDescription = null) },
+                            label = { Text(it.label, maxLines = 1, softWrap = false) }
+                        )
+                    }
                 }
             }
         }
@@ -717,52 +725,57 @@ private fun MiniPlayer(
     player: PlayerState,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
-    onAddToPlaylist: () -> Unit,
     onPlayPause: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onShuffle: () -> Unit,
-    onRepeat: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val inactive = MaterialTheme.colorScheme.onSurfaceVariant
+    val playing = player.playWhenReady && player.error == null
+    val progress =
+        if (player.durationMs > 0) (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f)
+        else 0f
 
-    Surface(tonalElevation = 3.dp, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
-        Column(
-            Modifier
-                .clickable(onClickLabel = "Abrir reproductor", onClick = onOpen)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
+    Surface(
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.clickable(onClickLabel = "Abrir reproductor", onClick = onOpen)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Cover(song.thumbnailUrl, 56.dp)
-                Column(Modifier.weight(1f)) {
+                Cover(song.thumbnailUrl, 48.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
                         song.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Text(
                         song.artist,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = inactive
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row {
-                    IconButton(onClick = onAddToPlaylist) {
-                        Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                FavoriteButton(favorite, onToggleFavorite)
+                Box(contentAlignment = Alignment.Center) {
+                    IconButton(onClick = onPlayPause) {
+                        Icon(
+                            if (playing) Icons.Pause else Icons.Play,
+                            if (playing) "Pausar" else "Reproducir"
+                        )
                     }
-                    FavoriteButton(favorite, onToggleFavorite)
+                    if (player.isBuffering) CircularProgressIndicator(Modifier.size(40.dp))
                 }
+                IconButton(onClick = onNext) { Icon(Icons.Next, "Siguiente") }
             }
-            SeekBar(song.url, player, onSeek)
-            PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(2.dp)
+            )
         }
     }
 }

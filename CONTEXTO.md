@@ -58,3 +58,6 @@ Kotlin 2.5.0, Gradle 8.14.3, con desugaring (obligatorio para NewPipeExtractor).
 ## Notas
 - Si fallan la búsqueda o la reproducción de un día para otro, actualizar NewPipeExtractor.
 - NewPipeExtractor es GPLv3, y el uso va contra los términos de YouTube (no apto para Play Store).
+
+## Rediseño de navegación
+- Secciones en barra inferior, título por sección y mini-reproductor compacto (buscar en la canción, anterior, aleatorio, repetir y agregar a playlist quedan en Now Playing). Identidad propia, sin funciones nuevas. Sin compilar.

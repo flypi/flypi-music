@@ -1,5 +1,15 @@
 package com.example.musica.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +55,16 @@ internal fun LyricsPanel(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainer))
+            )
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
         // Un estado de otra canción significa que la nueva todavía no empezó a cargar
         val current = state.takeIf { it.songUrl == songUrl }
         when (current) {
@@ -61,8 +80,12 @@ internal fun LyricsPanel(
                     if (lyrics.lines.isEmpty()) {
                         Text(
                             lyrics.plain,
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            textAlign = TextAlign.Center
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 24.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            lineHeight = 34.sp
                         )
                     } else {
                         SyncedLyrics(lyrics.lines, positionMs)
@@ -77,24 +100,36 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long) {
     // -1 antes de la primera línea
     val active = lines.indexOfLast { it.timeMs <= positionMs }
     val listState = rememberLazyListState()
-    LaunchedEffect(lines, active) {
-        listState.animateScrollToItem((active - 2).coerceAtLeast(0))
-    }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        itemsIndexed(lines) { index, line ->
-            val colors = MaterialTheme.colorScheme
-            Text(
-                line.text.ifEmpty { "♪" },
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (index == active) FontWeight.Bold else FontWeight.Normal,
-                color = if (index == active) colors.primary else colors.onSurfaceVariant
-            )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // La línea actual queda cerca del primer tercio del panel
+        val offset = with(LocalDensity.current) { (maxHeight / 3).roundToPx() }
+        LaunchedEffect(lines, active, offset) {
+            listState.animateScrollToItem(active.coerceAtLeast(0), -offset)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            itemsIndexed(lines) { index, line ->
+                val colors = MaterialTheme.colorScheme
+                val color by animateColorAsState(
+                    when {
+                        index == active -> colors.primary
+                        index < active -> colors.onSurface.copy(alpha = 0.35f)
+                        else -> colors.onSurface.copy(alpha = 0.65f)
+                    },
+                    label = "lyricColor"
+                )
+                Text(
+                    line.text.ifEmpty { "♪" },
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = if (index == active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    color = color
+                )
+            }
         }
     }
 }
