@@ -1,0 +1,37 @@
+name: Publicar versión
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  apk:
+    uses: ./.github/workflows/apk.yml
+  pc:
+    uses: ./.github/workflows/pc.yml
+
+  release:
+    needs: [apk, pc]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: flypi-music-debug
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: flypi-music-pc-windows
+          path: pc
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir dist
+          cp apk/app-debug.apk "dist/flypi-music-$TAG.apk"
+          (cd pc && zip -qr "../dist/flypi-music-pc-windows-$TAG.zip" .)
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release create "$TAG" dist/* --verify-tag --title "Flypi Music $TAG" --generate-notes \
+            --notes "APK de prueba (debug): si Android rechaza la actualización, hay que desinstalar la versión anterior y se pierden los datos. PC: descomprimir y abrir \"Flypi Music.bat\"."
