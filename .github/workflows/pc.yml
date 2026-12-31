@@ -1,8 +1,10 @@
 name: Compilar PC
 on:
   push:
+    branches: ['**']
     paths: ['desktop/**', 'app/src/main/java/com/example/musica/data/**', '.github/workflows/pc.yml']
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   windows:
