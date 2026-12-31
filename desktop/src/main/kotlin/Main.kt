@@ -1,0 +1,67 @@
+package flypi
+
+import com.example.musica.data.extractor.NewPipeMusicExtractor
+import com.example.musica.data.extractor.Song
+import com.example.musica.data.lyrics.LyricLine
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import javax.swing.JOptionPane
+import javax.swing.SwingUtilities
+import kotlin.system.exitProcess
+import kotlinx.coroutines.runBlocking
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+
+private fun vlc() = runCatching { MediaPlayerFactory("--no-video", "--quiet") }.getOrNull()
+
+fun main(args: Array<String>) {
+    if (args.firstOrNull() == "--prueba") return test(File(args[1]))
+    val folder = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "FlypiMusic")
+    val library = Library(File(folder, "biblioteca.json"))
+    SwingUtilities.invokeLater {
+        try {
+            applyTheme(library.dark)
+            Window(library, NewPipeMusicExtractor(), vlc()).isVisible = true
+        } catch (e: Throwable) {
+            JOptionPane.showMessageDialog(null, "No se pudo abrir Flypi Music:\n$e")
+            exitProcess(1)
+        }
+    }
+}
+
+/** Para la compilación: comprueba VLC y la red, y saca una captura con datos de ejemplo. */
+private fun test(output: File) {
+    val factory = vlc()
+    println("VLC: " + (factory?.application()?.version() ?: "NO SE PUDO CARGAR"))
+    val extractor = NewPipeMusicExtractor()
+    runCatching {
+        runBlocking {
+            val songs = extractor.search("bach prelude")
+            println("Búsqueda: ${songs.size} resultados")
+            println("Audio: " + extractor.resolveAudio(songs.first()).mimeType)
+        }
+    }.onFailure { println("Red (no bloquea la compilación): $it") }
+
+    val library = Library(File(output, "prueba.json"))
+    SwingUtilities.invokeAndWait {
+        applyTheme(true)
+        val window = Window(library, extractor, factory)
+        window.isVisible = true
+        val songs = (1..7).map { Song("ejemplo$it", "Canción de ejemplo $it", "Artista de ejemplo", 180L + it, null) }
+        window.showResults(songs)
+        window.showSong(songs[0])
+        window.showLyrics(
+            SongLyrics("", (1..8).map { LyricLine(it * 1000L, "Línea de ejemplo número $it") }), ""
+        )
+        window.setLine(3500)
+        window.selectLyricsTab()
+    }
+    Thread.sleep(2000)
+    SwingUtilities.invokeAndWait {
+        val window = java.awt.Window.getWindows().first { it.isVisible }
+        val image = BufferedImage(window.width, window.height, BufferedImage.TYPE_INT_RGB)
+        window.paint(image.createGraphics())
+        ImageIO.write(image, "png", File(output, "captura.png"))
+    }
+    exitProcess(if (factory == null) 1 else 0)
+}

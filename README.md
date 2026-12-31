@@ -30,6 +30,14 @@
 
 Es una compilación de prueba (debug). Si al actualizar Android rechaza la instalación porque la firma no coincide, hay que desinstalar la versión anterior, y eso borra favoritos, playlists y descargas.
 
+## Versión para PC (Windows 7 o superior, 64 bits)
+
+1. En **Actions**, abrí la última ejecución en verde de **Compilar PC**.
+2. Descargá `flypi-music-pc-windows` y descomprimilo.
+3. Abrí `Flypi Music.bat`. Trae Java y VLC incluidos.
+
+Tiene búsqueda, reproducción, cola, aleatorio, repetir, favoritos, historial, playlists, letras y tema claro u oscuro. Todavía no tiene descargas ni ecualizador. Doble clic reproduce; clic derecho abre las opciones.
+
 ## Compilar
 
 Con JDK 17 y el SDK de Android:

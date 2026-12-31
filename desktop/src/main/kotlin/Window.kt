@@ -1,0 +1,627 @@
+package flypi
+
+import com.example.musica.data.extractor.MusicExtractor
+import com.example.musica.data.extractor.Song
+import com.formdev.flatlaf.FlatDarkLaf
+import com.formdev.flatlaf.FlatLaf
+import com.formdev.flatlaf.FlatLightLaf
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.GridLayout
+import java.awt.Image
+import java.awt.RenderingHints
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.geom.Path2D
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import javax.imageio.ImageIO
+import javax.swing.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.swing.Swing
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+
+private val LIME = Color(0xC6F24E)
+private val INK = Color(0x101114)
+
+fun applyTheme(dark: Boolean) {
+    FlatLaf.setGlobalExtraDefaults(
+        mapOf(
+            "@accentColor" to if (dark) "#C6F24E" else "#4A6400",
+            "@background" to if (dark) "#101114" else "#FAFAF5",
+            "Component.arc" to "16", "Button.arc" to "20", "TextComponent.arc" to "20",
+            "ScrollBar.width" to "10", "ScrollBar.thumbArc" to "999"
+        )
+    )
+    if (dark) FlatDarkLaf.setup() else FlatLightLaf.setup()
+}
+
+private enum class Shape { PLAY, PAUSE, PREVIOUS, NEXT }
+
+/** Íconos dibujados: no dependen de las fuentes instaladas. */
+private class Glyph(var shape: Shape, private val size: Int, private val color: Color? = null) : Icon {
+    override fun getIconWidth() = size
+    override fun getIconHeight() = size
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.color = color ?: c?.foreground ?: Color.GRAY
+        g2.translate(x, y)
+        val s = size.toDouble()
+        fun triangle(x1: Double, x2: Double) = Path2D.Double().apply {
+            moveTo(x1 * s, 0.15 * s); lineTo(x2 * s, 0.5 * s); lineTo(x1 * s, 0.85 * s); closePath()
+        }
+        fun bar(x1: Double, width: Double) =
+            g2.fillRect((x1 * s).toInt(), (0.15 * s).toInt(), (width * s).toInt(), (0.7 * s).toInt())
+        when (shape) {
+            Shape.PLAY -> g2.fill(triangle(0.2, 0.9))
+            Shape.PAUSE -> { bar(0.2, 0.22); bar(0.58, 0.22) }
+            Shape.PREVIOUS -> { bar(0.1, 0.14); g2.fill(triangle(0.9, 0.28)) }
+            Shape.NEXT -> { g2.fill(triangle(0.1, 0.72)); bar(0.76, 0.14) }
+        }
+        g2.dispose()
+    }
+}
+
+/** Portadas en segundo plano; se guardan ya achicadas para no gastar memoria. */
+private object Covers {
+    private val cache = ConcurrentHashMap<String, ImageIcon>()
+    private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val pool = Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
+
+    fun get(url: String?, size: Int, onReady: () -> Unit): Icon {
+        if (url == null) return Placeholder(size)
+        val key = "$size $url"
+        cache[key]?.let { return it }
+        if (pending.add(key)) pool.execute {
+            runCatching {
+                val connection = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
+                val image = connection.getInputStream().use { ImageIO.read(it) }
+                cache[key] = ImageIcon(image.getScaledInstance(size, size, Image.SCALE_SMOOTH))
+                SwingUtilities.invokeLater(onReady)
+            }
+        }
+        return Placeholder(size)
+    }
+
+    private class Placeholder(private val size: Int) : Icon {
+        override fun getIconWidth() = size
+        override fun getIconHeight() = size
+        override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+            g.color = Color(128, 128, 128, 60)
+            g.fillRoundRect(x, y, size, size, 12, 12)
+        }
+    }
+}
+
+private fun time(seconds: Long) = "%d:%02d".format(seconds / 60, seconds % 60)
+
+/** El texto de afuera nunca se interpreta como HTML. */
+private fun plain(label: JLabel) = label.apply { putClientProperty("html.disable", true) }
+
+class Window(
+    private val library: Library,
+    private val extractor: MusicExtractor,
+    private val factory: MediaPlayerFactory?
+) : JFrame("Flypi Music") {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
+    private val lyricsClient = LyricsClient()
+    private val player: MediaPlayer? = factory?.mediaPlayers()?.newMediaPlayer()
+
+    private var results = listOf<Song>()
+    private var section = "Buscar"
+    private var openPlaylist: Playlist? = null
+
+    private var queue = mutableListOf<Song>()
+    private var index = -1
+    private var shuffle = false
+    private var repeat = 0 // 0 no, 1 todo, 2 una
+    private var retried = false
+    private var playJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var lyrics: SongLyrics? = null
+    private var activeLine = -1
+    private var updatingSeek = false
+
+    private val model = DefaultListModel<Any>()
+    private val list = JList(model)
+    private val queueModel = DefaultListModel<Song>()
+    private val queueList = JList(queueModel)
+    private val lyricsModel = DefaultListModel<String>()
+    private val lyricsList = JList(lyricsModel)
+
+    private val search = JTextField()
+    private val searchBar = JPanel(BorderLayout(8, 0))
+    private val heading = plain(JLabel("Buscar"))
+    private val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0))
+    private val status = plain(JLabel(" "))
+    private val nav = ButtonGroup()
+
+    private val cover = JLabel()
+    private val title = plain(JLabel("Nada sonando"))
+    private val artist = plain(JLabel(" "))
+    private val playGlyph = Glyph(Shape.PLAY, 20, INK)
+    private val playButton = JButton(playGlyph)
+    private val favoriteButton = JToggleButton("Favorito")
+    private val seek = JSlider(0, 1000, 0)
+    private val elapsed = JLabel("0:00")
+    private val total = JLabel("0:00")
+
+    init {
+        defaultCloseOperation = EXIT_ON_CLOSE
+        javaClass.getResource("/icono.png")?.let { iconImage = ImageIcon(it).image }
+        minimumSize = Dimension(940, 560)
+        setSize(1100, 680)
+        setLocationRelativeTo(null)
+
+        add(sidebar(), BorderLayout.WEST)
+        add(center(), BorderLayout.CENTER)
+        add(side(), BorderLayout.EAST)
+        add(playerBar(), BorderLayout.SOUTH)
+        listen()
+        show("Buscar")
+        if (player == null) status.text = "No se pudo iniciar VLC: no va a sonar nada."
+    }
+
+    private fun sidebar() = JPanel(BorderLayout()).apply {
+        preferredSize = Dimension(180, 0)
+        border = BorderFactory.createEmptyBorder(16, 12, 16, 12)
+        val logo = JLabel()
+        fun paintLogo() {
+            val name = if (library.dark) "/logo_wordmark_dark.png" else "/logo_wordmark_light.png"
+            logo.icon = ImageIcon(ImageIcon(javaClass.getResource(name)).image.getScaledInstance(150, 42, Image.SCALE_SMOOTH))
+        }
+        paintLogo()
+        val buttons = JPanel(GridLayout(0, 1, 0, 8))
+        for (name in listOf("Buscar", "Favoritos", "Historial", "Playlists")) {
+            val button = JToggleButton(name, name == "Buscar")
+            button.horizontalAlignment = SwingConstants.LEFT
+            button.addActionListener { openPlaylist = null; show(name) }
+            nav.add(button)
+            buttons.add(button)
+        }
+        val top = JPanel(BorderLayout(0, 24))
+        top.add(logo, BorderLayout.NORTH)
+        top.add(buttons, BorderLayout.CENTER)
+        add(top, BorderLayout.NORTH)
+        val theme = JButton("Cambiar tema")
+        theme.addActionListener {
+            library.dark = !library.dark
+            library.save()
+            applyTheme(library.dark)
+            FlatLaf.updateUI()
+            paintLogo()
+        }
+        add(theme, BorderLayout.SOUTH)
+    }
+
+    private fun center() = JPanel(BorderLayout(0, 10)).apply {
+        border = BorderFactory.createEmptyBorder(16, 8, 8, 8)
+        search.putClientProperty("JTextField.placeholderText", "Canción o artista")
+        search.preferredSize = Dimension(0, 38)
+        val go = JButton("Buscar")
+        search.addActionListener { find() }
+        go.addActionListener { find() }
+        searchBar.add(search, BorderLayout.CENTER)
+        searchBar.add(go, BorderLayout.EAST)
+
+        heading.font = heading.font.deriveFont(Font.BOLD, 26f)
+        val header = JPanel(BorderLayout())
+        header.add(heading, BorderLayout.CENTER)
+        header.add(actions, BorderLayout.EAST)
+        val top = JPanel(BorderLayout(0, 12))
+        top.add(searchBar, BorderLayout.NORTH)
+        top.add(header, BorderLayout.SOUTH)
+
+        list.fixedCellHeight = 60
+        list.cellRenderer = SongRenderer(56 - 8) { list.repaint() }
+        add(top, BorderLayout.NORTH)
+        add(JScrollPane(list), BorderLayout.CENTER)
+        add(status, BorderLayout.SOUTH)
+    }
+
+    private fun side() = JTabbedPane().apply {
+        preferredSize = Dimension(290, 0)
+        queueList.fixedCellHeight = 52
+        queueList.cellRenderer = SongRenderer(40) { queueList.repaint() }
+        lyricsList.cellRenderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(
+                l: JList<*>?, value: Any?, i: Int, selected: Boolean, focus: Boolean
+            ): Component {
+                super.getListCellRendererComponent(l, "", i, false, false)
+                putClientProperty("html.disable", true)
+                text = value.toString().ifEmpty { "♪" }
+                toolTipText = value.toString()
+                val current = i == activeLine
+                font = font.deriveFont(if (current) Font.BOLD else Font.PLAIN, if (current) 17f else 15f)
+                if (current) foreground = UIManager.getColor("Component.accentColor") ?: LIME
+                border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
+                return this
+            }
+        }
+        addTab("Cola", JScrollPane(queueList))
+        addTab("Letra", JScrollPane(lyricsList))
+    }
+
+    private fun playerBar() = JPanel(BorderLayout(16, 0)).apply {
+        border = BorderFactory.createEmptyBorder(10, 16, 12, 16)
+        val info = JPanel(BorderLayout(10, 0))
+        info.preferredSize = Dimension(280, 64)
+        cover.preferredSize = Dimension(60, 60)
+        val names = JPanel(GridLayout(2, 1))
+        title.font = title.font.deriveFont(Font.BOLD, 14f)
+        names.add(title)
+        names.add(artist)
+        info.add(cover, BorderLayout.WEST)
+        info.add(names, BorderLayout.CENTER)
+
+        val shuffleButton = JToggleButton("Aleatorio")
+        shuffleButton.addActionListener { shuffle = shuffleButton.isSelected }
+        val previous = JButton(Glyph(Shape.PREVIOUS, 16))
+        previous.toolTipText = "Anterior"
+        previous.addActionListener { previous() }
+        playButton.background = LIME
+        playButton.putClientProperty("JButton.buttonType", "roundRect")
+        playButton.preferredSize = Dimension(56, 40)
+        playButton.toolTipText = "Reproducir o pausar"
+        playButton.addActionListener { toggle() }
+        val next = JButton(Glyph(Shape.NEXT, 16))
+        next.toolTipText = "Siguiente"
+        next.addActionListener { advance(manual = true) }
+        val repeatButton = JButton("Repetir: no")
+        repeatButton.addActionListener {
+            repeat = (repeat + 1) % 3
+            repeatButton.text = "Repetir: " + listOf("no", "todo", "una")[repeat]
+        }
+        val controls = JPanel(FlowLayout(FlowLayout.CENTER, 8, 0))
+        listOf(shuffleButton, previous, playButton, next, repeatButton).forEach { controls.add(it) }
+        val progress = JPanel(BorderLayout(8, 0))
+        progress.add(elapsed, BorderLayout.WEST)
+        progress.add(seek, BorderLayout.CENTER)
+        progress.add(total, BorderLayout.EAST)
+        val middle = JPanel(BorderLayout(0, 4))
+        middle.add(controls, BorderLayout.NORTH)
+        middle.add(progress, BorderLayout.SOUTH)
+
+        favoriteButton.addActionListener {
+            queue.getOrNull(index)?.let { library.toggleFavorite(it); refresh() }
+            favoriteButton.isSelected = queue.getOrNull(index)?.let(library::isFavorite) == true
+        }
+        val volume = JSlider(0, 100, library.volume)
+        volume.preferredSize = Dimension(110, 24)
+        volume.toolTipText = "Volumen"
+        volume.addChangeListener {
+            library.volume = volume.value
+            player?.audio()?.setVolume(volume.value)
+            if (!volume.valueIsAdjusting) library.save()
+        }
+        val right = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 16))
+        right.add(favoriteButton)
+        right.add(volume)
+
+        add(info, BorderLayout.WEST)
+        add(middle, BorderLayout.CENTER)
+        add(right, BorderLayout.EAST)
+    }
+
+    private fun listen() {
+        list.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (!SwingUtilities.isLeftMouseButton(e) || e.clickCount != 2) return
+                open(list.locationToIndex(e.point))
+            }
+            override fun mousePressed(e: MouseEvent) = popup(e)
+            override fun mouseReleased(e: MouseEvent) = popup(e)
+        })
+        list.inputMap.put(KeyStroke.getKeyStroke("ENTER"), "open")
+        list.actionMap.put("open", object : AbstractAction() {
+            override fun actionPerformed(e: java.awt.event.ActionEvent?) = open(list.selectedIndex)
+        })
+        queueList.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2 && queueList.selectedIndex >= 0) play(queueList.selectedIndex)
+            }
+        })
+        seek.addChangeListener {
+            if (!updatingSeek && !seek.valueIsAdjusting) player?.controls()?.setPosition(seek.value / 1000f)
+        }
+        player?.events()?.addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+            override fun playing(mediaPlayer: MediaPlayer) = ui { playing(true) }
+            override fun paused(mediaPlayer: MediaPlayer) = ui { playing(false) }
+            override fun finished(mediaPlayer: MediaPlayer) = ui { advance(manual = false) }
+            override fun error(mediaPlayer: MediaPlayer) = ui { failed() }
+            override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) = ui { tick(newTime) }
+        })
+    }
+
+    private fun ui(block: () -> Unit) = SwingUtilities.invokeLater(block)
+
+    private fun popup(e: MouseEvent) {
+        if (!e.isPopupTrigger) return
+        val row = list.locationToIndex(e.point)
+        if (row < 0) return
+        list.selectedIndex = row
+        val menu = JPopupMenu()
+        fun item(text: String, action: () -> Unit) =
+            menu.add(JMenuItem(text).apply { putClientProperty("html.disable", true); addActionListener { action() } })
+        when (val value = model[row]) {
+            is Playlist -> item("Borrar playlist") {
+                val answer = JOptionPane.showConfirmDialog(this, "¿Borrar la playlist?", "Flypi Music", JOptionPane.YES_NO_OPTION)
+                if (answer == JOptionPane.YES_OPTION) { library.playlists.remove(value); library.save(); refresh() }
+            }
+            is Song -> {
+                item(if (library.isFavorite(value)) "Quitar de favoritos" else "Agregar a favoritos") {
+                    library.toggleFavorite(value); refresh()
+                }
+                val add = JMenu("Agregar a playlist")
+                library.playlists.forEach { playlist ->
+                    add.add(JMenuItem(playlist.name).apply {
+                        putClientProperty("html.disable", true)
+                        addActionListener { addTo(playlist, value) }
+                    })
+                }
+                add.add(JMenuItem("Nueva playlist…").apply {
+                    addActionListener { newPlaylist()?.let { addTo(it, value) } }
+                })
+                menu.add(add)
+                openPlaylist?.let { playlist ->
+                    item("Quitar de la playlist") {
+                        playlist.songs.removeAll { it.url == value.url }; library.save(); refresh()
+                    }
+                }
+            }
+        }
+        menu.show(list, e.x, e.y)
+    }
+
+    private fun addTo(playlist: Playlist, song: Song) {
+        if (playlist.songs.none { it.url == song.url }) playlist.songs.add(song)
+        library.save()
+        refresh()
+    }
+
+    private fun newPlaylist(): Playlist? {
+        val name = JOptionPane.showInputDialog(this, "Nombre de la playlist")?.trim()
+        if (name.isNullOrEmpty()) return null
+        return Playlist(name).also { library.playlists.add(it); library.save(); refresh() }
+    }
+
+    private fun show(name: String) {
+        section = name
+        status.text = " "
+        refresh()
+    }
+
+    fun refresh() {
+        val playlist = openPlaylist
+        heading.text = playlist?.name ?: section
+        searchBar.isVisible = section == "Buscar"
+        actions.removeAll()
+        if (section == "Playlists" && playlist == null) {
+            actions.add(JButton("Nueva playlist").apply { addActionListener { newPlaylist() } })
+        }
+        if (playlist != null) {
+            actions.add(JButton("Volver").apply { addActionListener { openPlaylist = null; refresh() } })
+            actions.add(JButton("Reproducir").apply {
+                addActionListener { if (playlist.songs.isNotEmpty()) start(playlist.songs, 0) }
+            })
+        }
+        val items: List<Any> = when {
+            playlist != null -> playlist.songs
+            section == "Favoritos" -> library.favorites
+            section == "Historial" -> library.history
+            section == "Playlists" -> library.playlists
+            else -> results
+        }
+        model.clear()
+        items.forEach(model::addElement)
+        actions.revalidate()
+        actions.repaint()
+    }
+
+    private fun find() {
+        val query = search.text.trim()
+        if (query.isEmpty()) return
+        status.text = "Buscando…"
+        scope.launch {
+            try {
+                showResults(extractor.search(query))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status.text = "Falló la búsqueda: ${e.message}"
+            }
+        }
+    }
+
+    fun showResults(songs: List<Song>) {
+        results = songs
+        status.text = if (songs.isEmpty()) "Sin resultados" else "Doble clic para reproducir · clic derecho para más opciones"
+        if (section == "Buscar") refresh()
+    }
+
+    private fun open(row: Int) {
+        if (row < 0) return
+        when (val value = model[row]) {
+            is Playlist -> { openPlaylist = value; refresh() }
+            is Song -> start((0 until model.size).map { model[it] as Song }, row)
+        }
+    }
+
+    private fun start(songs: List<Song>, at: Int) {
+        queue = songs.toMutableList()
+        queueModel.clear()
+        queue.forEach(queueModel::addElement)
+        play(at)
+    }
+
+    private fun play(at: Int, isRetry: Boolean = false) {
+        val song = queue.getOrNull(at) ?: return
+        index = at
+        retried = isRetry
+        playJob?.cancel()
+        player?.controls()?.stop()
+        showSong(song)
+        status.text = "Cargando…"
+        playJob = scope.launch {
+            try {
+                val audio = extractor.resolveAudio(song)
+                status.text = " "
+                player?.media()?.play(audio.url, ":no-video", ":http-user-agent=${audio.userAgent}", ":http-reconnect")
+                if (!isRetry) library.addToHistory(song)
+                if (section == "Historial") refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status.text = "No se pudo reproducir: ${e.message}"
+            }
+        }
+        loadLyrics(song)
+    }
+
+    fun showSong(song: Song) {
+        title.text = song.title
+        title.toolTipText = song.title
+        artist.text = song.artist
+        total.text = time(song.durationSeconds)
+        elapsed.text = "0:00"
+        updatingSeek = true
+        seek.value = 0
+        updatingSeek = false
+        favoriteButton.isSelected = library.isFavorite(song)
+        queueList.selectedIndex = index
+        if (index >= 0) queueList.ensureIndexIsVisible(index)
+        fun paintCover() {
+            cover.icon = Covers.get(song.thumbnailUrl, 60) { if (title.text == song.title) paintCover() }
+        }
+        paintCover()
+    }
+
+    private fun loadLyrics(song: Song) {
+        lyricsJob?.cancel()
+        showLyrics(null, "Buscando la letra…")
+        lyricsJob = scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { lyricsClient.get(song) }
+                ensureActive()
+                showLyrics(found, "No encontramos la letra")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showLyrics(null, "No se pudo buscar la letra")
+            }
+        }
+    }
+
+    fun showLyrics(found: SongLyrics?, fallback: String) {
+        lyrics = found
+        activeLine = -1
+        lyricsModel.clear()
+        when {
+            found == null -> lyricsModel.addElement(fallback)
+            found.lines.isEmpty() -> found.plain.lines().forEach(lyricsModel::addElement)
+            else -> found.lines.forEach { lyricsModel.addElement(it.text) }
+        }
+    }
+
+    private fun toggle() {
+        val controls = player?.controls() ?: return
+        when {
+            index < 0 -> open(list.selectedIndex.coerceAtLeast(0).takeIf { model.size > 0 } ?: -1)
+            player.status().isPlaying -> controls.setPause(true)
+            player.status().isPlayable -> controls.play()
+            else -> play(index)
+        }
+    }
+
+    private fun playing(value: Boolean) {
+        playGlyph.shape = if (value) Shape.PAUSE else Shape.PLAY
+        playButton.repaint()
+        if (value) player?.audio()?.setVolume(library.volume)
+    }
+
+    private fun previous() {
+        if (player != null && player.status().time() > 3_000) player.controls().setTime(0)
+        else if (index > 0) play(index - 1)
+    }
+
+    private fun advance(manual: Boolean) {
+        playing(false)
+        if (queue.isEmpty()) return
+        val next = when {
+            !manual && repeat == 2 -> index
+            shuffle && queue.size > 1 -> (queue.indices - index).random()
+            index < queue.lastIndex -> index + 1
+            repeat == 1 -> 0
+            else -> return
+        }
+        play(next)
+    }
+
+    /** La dirección del audio vence: se pide otra una vez y después se salta. */
+    private fun failed() {
+        playing(false)
+        if (!retried) play(index, isRetry = true)
+        else {
+            status.text = "No se pudo reproducir esta canción"
+            if (index < queue.lastIndex) play(index + 1)
+        }
+    }
+
+    private fun tick(ms: Long) {
+        elapsed.text = time(ms / 1000)
+        val duration = player?.status()?.length() ?: 0
+        if (duration > 0 && !seek.valueIsAdjusting) {
+            updatingSeek = true
+            seek.value = (ms * 1000 / duration).toInt()
+            updatingSeek = false
+        }
+        setLine(ms)
+    }
+
+    fun setLine(ms: Long) {
+        val line = lyrics?.lines?.indexOfLast { it.timeMs <= ms } ?: -1
+        if (line == activeLine) return
+        activeLine = line
+        // Recalcula la altura: la línea actual usa una letra más grande
+        lyricsList.fixedCellHeight = 1
+        lyricsList.fixedCellHeight = -1
+        if (line >= 0) lyricsList.ensureIndexIsVisible((line + 4).coerceAtMost(lyricsModel.size - 1))
+        lyricsList.repaint()
+    }
+
+    fun selectLyricsTab() {
+        (lyricsList.parent.parent.parent as JTabbedPane).selectedIndex = 1
+    }
+
+    private inner class SongRenderer(private val coverSize: Int, private val repaintList: () -> Unit) :
+        DefaultListCellRenderer() {
+        override fun getListCellRendererComponent(
+            l: JList<*>?, value: Any?, i: Int, selected: Boolean, focus: Boolean
+        ): Component {
+            super.getListCellRendererComponent(l, "", i, selected, focus)
+            val (name, detail, url) = when (value) {
+                is Song -> Triple(value.title, "${value.artist} · ${time(value.durationSeconds)}", value.thumbnailUrl)
+                is Playlist -> Triple(value.name, "Canciones: ${value.songs.size}", value.songs.firstOrNull()?.thumbnailUrl)
+                else -> Triple("", "", null)
+            }
+            fun safe(t: String) = t.replace("&", "&amp;").replace("<", "&lt;")
+            val heart = if (value is Song && library.isFavorite(value)) " ♥" else ""
+            text = "<html><b>${safe(name)}</b>$heart<br><font color='#8B8E97'>${safe(detail)}</font></html>"
+            icon = Covers.get(url, coverSize, repaintList)
+            iconTextGap = 12
+            border = BorderFactory.createEmptyBorder(4, 10, 4, 10)
+            return this
+        }
+    }
+}
