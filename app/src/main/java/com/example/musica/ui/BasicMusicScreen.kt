@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.musica.data.Download
 import com.example.musica.data.DownloadStatus
+import com.example.musica.data.ListeningStat
 import com.example.musica.data.Playlist
 import com.example.musica.data.equalizer.EqCapabilities
 import com.example.musica.data.equalizer.EqSettings
@@ -77,9 +80,10 @@ data class MusicUiState(
     val error: String? = null
 )
 
-private enum class Overlay { NONE, PLAYER, QUEUE, SETTINGS }
+private enum class Overlay { NONE, PLAYER, QUEUE, SETTINGS, WRAPPED, ARTIST, VIDEO }
 
 private enum class Tab(val label: String, val emptyText: String) {
+    HOME("Inicio", ""),
     SEARCH("Buscar", ""),
     FAVORITES("Favoritos", "Todavía no tenés favoritos"),
     HISTORY("Historial", "Todavía no escuchaste nada"),
@@ -88,6 +92,7 @@ private enum class Tab(val label: String, val emptyText: String) {
 }
 
 private fun Tab.icon(): ImageVector = when (this) {
+    Tab.HOME -> Icons.Home
     Tab.SEARCH -> Icons.Search
     Tab.FAVORITES -> Icons.HeartOutline
     Tab.HISTORY -> Icons.History
@@ -104,6 +109,9 @@ fun BasicMusicScreen(
     player: PlayerState,
     favorites: List<Song>,
     history: List<Song>,
+    listeningStats: List<ListeningStat>,
+    artistPage: ArtistPageState,
+    videoPage: VideoPageState?,
     playlists: List<Playlist>,
     onCreatePlaylist: (String, Song?) -> Unit,
     onDeletePlaylist: (String) -> Unit,
@@ -112,6 +120,8 @@ fun BasicMusicScreen(
     onRenamePlaylist: (String, String) -> Unit,
     onMoveInPlaylist: (String, Int, Int) -> Unit,
     onSearch: (String) -> Unit,
+    onOpenArtist: (Song) -> Unit,
+    onOpenVideo: (Song) -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     onToggleFavorite: (Song) -> Unit,
     onPlayPause: () -> Unit,
@@ -124,6 +134,7 @@ fun BasicMusicScreen(
     onRemoveFromQueue: (Int, String) -> Unit,
     cacheMessage: String?,
     onClearHistory: () -> Unit,
+    onClearWrapped: () -> Unit,
     onClearCache: () -> Unit,
     onDismissCacheMessage: () -> Unit,
     downloads: Map<String, Download>,
@@ -136,7 +147,7 @@ fun BasicMusicScreen(
     equalizerActions: EqualizerActions
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(Tab.SEARCH) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val focus = LocalFocusManager.current
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var songToAdd by remember { mutableStateOf<Song?>(null) }
@@ -157,12 +168,26 @@ fun BasicMusicScreen(
         if (reordering) reorderingId = null else openId = null
     }
     var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
+    var artistReturnOverlay by remember { mutableStateOf(Overlay.NONE) }
+    var videoReturnOverlay by remember { mutableStateOf(Overlay.NONE) }
+    val showArtist: (Song) -> Unit = {
+        artistReturnOverlay = overlay
+        onOpenArtist(it)
+        overlay = Overlay.ARTIST
+    }
+    val showVideo: (Song) -> Unit = {
+        videoReturnOverlay = overlay
+        onOpenVideo(it)
+        overlay = Overlay.VIDEO
+    }
     // Se dibuja encima de Ajustes o del reproductor y, al cerrarlo, se vuelve ahí
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
-    val covered = showEqualizer || overlay == Overlay.SETTINGS ||
+    val covered = showEqualizer || overlay == Overlay.SETTINGS || overlay == Overlay.WRAPPED ||
+        overlay == Overlay.ARTIST || overlay == Overlay.VIDEO ||
         (overlay != Overlay.NONE && state.currentSong != null)
     RequestNotificationPermissionOnFirstPlay(player.playWhenReady)
     val songs = when (tab) {
+        Tab.HOME -> emptyList()
         Tab.PLAYLISTS -> open?.songs.orEmpty()
         Tab.SEARCH -> state.results
         Tab.FAVORITES -> favorites
@@ -206,11 +231,30 @@ fun BasicMusicScreen(
                     }) { Icon(Icons.Settings, "Ajustes") }
                     ThemeMenu(themeMode, onThemeModeChange)
                 }
-                Text(
-                    tab.label,
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.headlineMedium
-                )
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        when (tab) {
+                            Tab.HOME -> "Tu música, a mano"
+                            Tab.SEARCH -> "¿Qué querés escuchar?"
+                            else -> tab.label
+                        },
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    if (tab == Tab.HOME) {
+                        Text(
+                            if (history.isEmpty()) "Tus canciones y colecciones favoritas."
+                            else "Seguí donde lo dejaste.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else if (tab == Tab.SEARCH) {
+                        Text(
+                            "Buscá una canción, artista o momento.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
 
                 if (tab == Tab.SEARCH) Row(
                     Modifier.padding(12.dp),
@@ -274,6 +318,68 @@ fun BasicMusicScreen(
                 }
 
                 LazyColumn(Modifier.weight(1f)) {
+                    if (tab == Tab.HOME) {
+                        item {
+                            HomeSectionHeader(
+                                title = "Escuchado recientemente",
+                                actionLabel = if (history.isNotEmpty()) "Ver todo" else null,
+                                onAction = { tab = Tab.HISTORY }
+                            )
+                        }
+                        if (history.isEmpty()) {
+                            item { Text("Lo que reproduzcas aparecerá acá.", Modifier.padding(horizontal = 16.dp)) }
+                        } else {
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    itemsIndexed(history.take(8), key = { _, song -> song.url }) { index, song ->
+                                        HomeSongCard(song) { onSongClick(history, index) }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            HomeSectionHeader(
+                                title = "Tus favoritos",
+                                actionLabel = if (favorites.isNotEmpty()) "Ver todo" else null,
+                                onAction = { tab = Tab.FAVORITES }
+                            )
+                        }
+                        if (favorites.isEmpty()) {
+                            item { Text("Guardá canciones con el corazón para encontrarlas acá.", Modifier.padding(horizontal = 16.dp)) }
+                        } else {
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    itemsIndexed(favorites.take(8), key = { _, song -> song.url }) { index, song ->
+                                        HomeSongCard(song) { onSongClick(favorites, index) }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            HomeSectionHeader(
+                                title = "Tus playlists",
+                                actionLabel = if (playlists.isNotEmpty()) "Ver todo" else "Crear",
+                                onAction = {
+                                    tab = Tab.PLAYLISTS
+                                    if (playlists.isEmpty()) creating = true
+                                }
+                            )
+                        }
+                        if (playlists.isEmpty()) {
+                            item { Text("Armá una playlist para tener tu música organizada.", Modifier.padding(horizontal = 16.dp)) }
+                        } else {
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(playlists.take(8), key = { it.id }) { playlist ->
+                                        HomePlaylistCard(playlist) {
+                                            tab = Tab.PLAYLISTS
+                                            openId = playlist.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (tab == Tab.PLAYLISTS && open == null) {
                         items(playlists.chunked(2), key = { it.first().id }) { pair ->
                             Row(
@@ -299,7 +405,7 @@ fun BasicMusicScreen(
                         item { EmptyState(Icons.Search, "Buscá una canción o un artista") }
                     }
                     val empty = when {
-                        tab == Tab.SEARCH -> false
+                        tab == Tab.SEARCH || tab == Tab.HOME -> false
                         tab != Tab.PLAYLISTS -> songs.isEmpty()
                         open != null -> songs.isEmpty()
                         else -> playlists.isEmpty()
@@ -335,6 +441,14 @@ fun BasicMusicScreen(
                                 favorite = song.url in favoriteUrls,
                                 onToggleFavorite = { onToggleFavorite(song) },
                                 menu = { close ->
+                                    MenuItem("Página del artista", Icons.History) {
+                                        close()
+                                        showArtist(song)
+                                    }
+                                    MenuItem("Ver video musical", Icons.Play) {
+                                        close()
+                                        showVideo(song)
+                                    }
                                     if (download == null) {
                                         MenuItem("Descargar", Icons.Download) {
                                             close()
@@ -391,7 +505,7 @@ fun BasicMusicScreen(
                     )
                 }
 
-                NavigationBar {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Tab.entries.forEach {
                         NavigationBarItem(
                             selected = tab == it,
@@ -416,6 +530,8 @@ fun BasicMusicScreen(
                 onClose = { overlay = Overlay.NONE },
                 onOpenQueue = { overlay = Overlay.QUEUE },
                 onOpenEqualizer = { showEqualizer = true },
+                onOpenArtist = showArtist,
+                onOpenVideo = showVideo,
                 onToggleFavorite = { onToggleFavorite(current) },
                 onAddToPlaylist = { songToAdd = current },
                 download = downloads[current.url],
@@ -445,6 +561,9 @@ fun BasicMusicScreen(
         if (overlay == Overlay.SETTINGS) {
             SettingsScreen(
                 onOpenEqualizer = { showEqualizer = true },
+                wrappedPlayCount = listeningStats.sumOf { it.plays },
+                onOpenWrapped = { overlay = Overlay.WRAPPED },
+                onClearWrapped = onClearWrapped,
                 historyCount = history.size,
                 cacheMessage = cacheMessage,
                 onClearHistory = onClearHistory,
@@ -454,6 +573,28 @@ fun BasicMusicScreen(
                     onDismissCacheMessage()
                 }
             )
+        }
+        if (overlay == Overlay.WRAPPED) {
+            WrappedScreen(listeningStats) { overlay = Overlay.SETTINGS }
+        }
+        if (overlay == Overlay.ARTIST) {
+            ArtistPageScreen(
+                state = artistPage,
+                onClose = { overlay = artistReturnOverlay },
+                onPlaySong = onSongClick,
+                onOpenVideo = showVideo
+            )
+        }
+        if (overlay == Overlay.VIDEO) {
+            videoPage?.let { page ->
+                VideoPlayerScreen(
+                    song = page.song,
+                    video = page.video,
+                    isLoading = page.isLoading,
+                    error = page.error,
+                    onClose = { overlay = videoReturnOverlay }
+                )
+            }
         }
         if (showEqualizer) {
             EqualizerScreen(
@@ -555,6 +696,72 @@ private fun ThemeMenu(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeSectionHeader(title: String, actionLabel: String?, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun HomeSongCard(song: Song, onClick: () -> Unit) {
+    Column(
+        Modifier.width(144.dp).clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick).padding(8.dp)
+    ) {
+        Cover(song.thumbnailUrl, 128.dp)
+        Text(
+            song.title,
+            Modifier.padding(top = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            song.artist,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun HomePlaylistCard(playlist: Playlist, onClick: () -> Unit) {
+    Column(
+        Modifier.width(144.dp).clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick).padding(8.dp)
+    ) {
+        AsyncImage(
+            model = playlist.songs.firstOrNull()?.thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        )
+        Text(
+            playlist.name,
+            Modifier.padding(top = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            "${playlist.songs.size} canciones",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 

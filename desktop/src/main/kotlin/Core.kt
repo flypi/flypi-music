@@ -1,6 +1,7 @@
 package flypi
 
 import com.example.musica.data.extractor.Song
+import com.example.musica.data.ListeningStat
 import com.example.musica.data.lyrics.Candidate
 import com.example.musica.data.lyrics.LyricLine
 import com.example.musica.data.lyrics.cleanTitle
@@ -10,6 +11,7 @@ import com.example.musica.data.lyrics.primaryArtist
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Calendar
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -22,14 +24,18 @@ class Library(private val file: File) {
     val favorites = mutableListOf<Song>()
     val history = mutableListOf<Song>()
     val playlists = mutableListOf<Playlist>()
+    val listeningStats = mutableListOf<ListeningStat>()
     var dark = true
     var volume = 80
+    var discordApplicationId = ""
+    private var unsavedListeningMs = 0L
 
     init {
         if (file.exists()) runCatching {
             val json = JSONObject(file.readText())
             favorites += songs(json.optJSONArray("favorites"))
             history += songs(json.optJSONArray("history"))
+            listeningStats += stats(json.optJSONArray("listeningStats"))
             val lists = json.optJSONArray("playlists") ?: JSONArray()
             for (i in 0 until lists.length()) {
                 val item = lists.getJSONObject(i)
@@ -37,6 +43,7 @@ class Library(private val file: File) {
             }
             dark = json.optBoolean("dark", true)
             volume = json.optInt("volume", 80)
+            discordApplicationId = json.optString("discordApplicationId")
         }.onFailure {
             // Un archivo dañado se aparta para no pisarlo al guardar
             file.copyTo(File(file.path + ".roto"), overwrite = true)
@@ -57,24 +64,88 @@ class Library(private val file: File) {
         save()
     }
 
+    fun recordPlay(song: Song) = updateListeningStat(song) { it.copy(plays = it.plays + 1) }
+
+    fun recordListeningTime(song: Song, elapsedMs: Long) {
+        if (elapsedMs <= 0) return
+        updateListeningStat(song, persist = false) { it.copy(listenedMs = it.listenedMs + elapsedMs) }
+        unsavedListeningMs += elapsedMs
+        if (unsavedListeningMs >= LISTENING_SAVE_INTERVAL_MS) {
+            save()
+            unsavedListeningMs = 0
+        }
+    }
+
+    fun clearListeningStats() {
+        listeningStats.clear()
+        save()
+    }
+
+    private fun updateListeningStat(
+        song: Song,
+        persist: Boolean = true,
+        update: (ListeningStat) -> ListeningStat
+    ) {
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val index = listeningStats.indexOfFirst { it.url == song.url && it.year == year }
+        val current = listeningStats.getOrNull(index) ?: ListeningStat(
+            url = song.url,
+            title = song.title,
+            artist = song.artist,
+            year = year
+        )
+        val updated = update(current).copy(title = song.title, artist = song.artist)
+        if (index < 0) listeningStats += updated else listeningStats[index] = updated
+        if (persist) save()
+    }
+
     fun save() {
         val json = JSONObject()
             .put("favorites", array(favorites))
             .put("history", array(history))
             .put("playlists", JSONArray(playlists.map { JSONObject().put("name", it.name).put("songs", array(it.songs)) }))
+            .put("listeningStats", statsArray(listeningStats))
             .put("dark", dark)
             .put("volume", volume)
+            .put("discordApplicationId", discordApplicationId)
         file.parentFile.mkdirs()
         val temp = File(file.path + ".tmp")
         temp.writeText(json.toString())
         temp.copyTo(file, overwrite = true)
         temp.delete()
+        unsavedListeningMs = 0
     }
 
     private fun array(list: List<Song>) = JSONArray(list.map {
         JSONObject().put("url", it.url).put("title", it.title).put("artist", it.artist)
             .put("duration", it.durationSeconds).put("thumbnail", it.thumbnailUrl ?: "")
     })
+
+    private fun statsArray(list: List<ListeningStat>) = JSONArray(list.map {
+        JSONObject()
+            .put("url", it.url)
+            .put("title", it.title)
+            .put("artist", it.artist)
+            .put("year", it.year)
+            .put("plays", it.plays)
+            .put("listenedMs", it.listenedMs)
+    })
+
+    private fun stats(array: JSONArray?): List<ListeningStat> = List(array?.length() ?: 0) {
+        val item = array!!.getJSONObject(it)
+        ListeningStat(
+            url = item.getString("url"),
+            title = item.optString("title"),
+            artist = item.optString("artist"),
+            year = item.getInt("year"),
+            plays = item.optInt("plays"),
+            listenedMs = item.optLong("listenedMs")
+        )
+    }
+
+    private companion object {
+        const val LISTENING_SAVE_INTERVAL_MS = 10_000L
+    }
 
     private fun songs(array: JSONArray?): MutableList<Song> = MutableList(array?.length() ?: 0) {
         val item = array!!.getJSONObject(it)

@@ -23,9 +23,11 @@ import com.example.musica.data.extractor.Song
 import com.example.musica.data.lyrics.LyricsRepository
 import com.example.musica.player.MediaControllerManager
 import com.example.musica.ui.BasicMusicScreen
+import com.example.musica.ui.ArtistPageState
 import com.example.musica.ui.EqualizerActions
 import com.example.musica.ui.LyricsState
 import com.example.musica.ui.MusicUiState
+import com.example.musica.ui.VideoPageState
 import com.example.musica.ui.theme.FlypiTheme
 import com.example.musica.ui.theme.ThemeMode
 import com.example.musica.ui.theme.ThemeStore
@@ -65,11 +67,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     val favorites = library.favorites
     val history = library.history
+    val listeningStats = library.listeningStats
     val playlists = library.playlists
     val downloads = downloadStore.downloads
 
     private val _ui = MutableStateFlow(MusicUiState())
     val playerState = player.state
+    private val _artistPage = MutableStateFlow(ArtistPageState())
+    val artistPage = _artistPage.asStateFlow()
+    private val _videoPage = MutableStateFlow<VideoPageState?>(null)
+    val videoPage = _videoPage.asStateFlow()
 
     // La canción actual sale de la cola del servicio, no de la UI
     val ui = combine(_ui, player.state) { ui, state ->
@@ -77,6 +84,48 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MusicUiState())
 
     private var searchJob: Job? = null
+    private var artistJob: Job? = null
+    private var videoJob: Job? = null
+
+    fun openArtist(song: Song) {
+        artistJob?.cancel()
+        _artistPage.value = ArtistPageState(
+            artist = song.artist,
+            artworkUrl = song.thumbnailUrl,
+            isLoading = true
+        )
+        artistJob = viewModelScope.launch {
+            try {
+                _artistPage.value = _artistPage.value.copy(songs = extractor.search(song.artist), isLoading = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _artistPage.value = _artistPage.value.copy(
+                    isLoading = false,
+                    error = "No se pudo cargar la página del artista: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun openVideo(song: Song) {
+        videoJob?.cancel()
+        _videoPage.value = VideoPageState(song)
+        videoJob = viewModelScope.launch {
+            try {
+                val video = extractor.resolveVideo(song)
+                _videoPage.value = VideoPageState(song, video = video, isLoading = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _videoPage.value = VideoPageState(
+                    song = song,
+                    isLoading = false,
+                    error = "No se pudo cargar el video: ${e.message}"
+                )
+            }
+        }
+    }
 
     private val _cacheMessage = MutableStateFlow<String?>(null)
     val cacheMessage = _cacheMessage.asStateFlow()
@@ -132,6 +181,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun skipTo(index: Int, url: String) = player.skipTo(index, url)
     fun removeFromQueue(index: Int, url: String) = player.removeFromQueue(index, url)
     fun clearHistory() = library.clearHistory()
+    fun clearWrapped() = library.clearListeningStats()
 
     fun download(song: Song) = downloadStore.download(song)
     fun removeDownload(url: String) = downloadStore.remove(url)
@@ -198,6 +248,9 @@ class MainActivity : ComponentActivity() {
                 val player by viewModel.playerState.collectAsStateWithLifecycle()
                 val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                 val history by viewModel.history.collectAsStateWithLifecycle()
+                val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
+                val artistPage by viewModel.artistPage.collectAsStateWithLifecycle()
+                val videoPage by viewModel.videoPage.collectAsStateWithLifecycle()
                 val playlists by viewModel.playlists.collectAsStateWithLifecycle()
                 val cacheMessage by viewModel.cacheMessage.collectAsStateWithLifecycle()
                 val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -212,6 +265,9 @@ class MainActivity : ComponentActivity() {
                     player = player,
                     favorites = favorites,
                     history = history,
+                    listeningStats = listeningStats,
+                    artistPage = artistPage,
+                    videoPage = videoPage,
                     playlists = playlists,
                     onCreatePlaylist = viewModel::createPlaylist,
                     onDeletePlaylist = viewModel::deletePlaylist,
@@ -220,6 +276,8 @@ class MainActivity : ComponentActivity() {
                     onRenamePlaylist = viewModel::renamePlaylist,
                     onMoveInPlaylist = viewModel::moveInPlaylist,
                     onSearch = viewModel::search,
+                    onOpenArtist = viewModel::openArtist,
+                    onOpenVideo = viewModel::openVideo,
                     onSongClick = viewModel::playQueue,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onPlayPause = viewModel::playPause,
@@ -232,6 +290,7 @@ class MainActivity : ComponentActivity() {
                     onRemoveFromQueue = viewModel::removeFromQueue,
                     cacheMessage = cacheMessage,
                     onClearHistory = viewModel::clearHistory,
+                    onClearWrapped = viewModel::clearWrapped,
                     onClearCache = viewModel::clearCache,
                     onDismissCacheMessage = viewModel::dismissCacheMessage,
                     downloads = downloads,

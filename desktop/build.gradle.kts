@@ -6,7 +6,15 @@ plugins {
 // El buscador y la elección de letras son los mismos que en Android
 sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
-    kotlin.include("**/Main.kt", "**/Window.kt", "**/Core.kt", "**/MusicExtractor.kt", "**/LyricsMatching.kt")
+    kotlin.include(
+        "**/Main.kt",
+        "**/Window.kt",
+        "**/Core.kt",
+        "**/MusicExtractor.kt",
+        "**/LyricsMatching.kt",
+        "**/ListeningStats.kt",
+        "**/DiscordPresence.kt"
+    )
 }
 
 kotlin { jvmToolchain(17) }

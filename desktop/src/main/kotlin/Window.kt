@@ -2,10 +2,12 @@ package flypi
 
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.Song
+import com.example.musica.data.wrappedSummary
 import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLaf
 import com.formdev.flatlaf.FlatLightLaf
 import java.awt.BorderLayout
+import java.awt.Canvas
 import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
@@ -18,10 +20,12 @@ import java.awt.Image
 import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.event.WindowAdapter
 import java.awt.geom.Path2D
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.Calendar
 import javax.imageio.ImageIO
 import javax.swing.*
 import kotlinx.coroutines.*
@@ -34,8 +38,8 @@ private val LIME = Color(0xC6F24E)
 private val INK = Color(0x101114)
 
 private var darkMode = true
-private fun frameColor() = if (darkMode) Color(0x000000) else Color(0xE4E4DF)
-private fun hoverColor() = if (darkMode) Color(0x26272B) else Color(0xEEEEE8)
+private fun frameColor() = if (darkMode) Color(0x090A0C) else Color(0xF1F2EC)
+private fun hoverColor() = if (darkMode) Color(0x26272B) else Color(0xE7E9DF)
 
 fun applyTheme(dark: Boolean) {
     darkMode = dark
@@ -59,7 +63,7 @@ fun applyTheme(dark: Boolean) {
 
 /** Panel con esquinas redondeadas sobre el fondo de la ventana. */
 private class Card : JPanel(BorderLayout(0, 10)) {
-    init { isOpaque = false; border = BorderFactory.createEmptyBorder(12, 12, 12, 12) }
+    init { isOpaque = false; border = BorderFactory.createEmptyBorder(16, 16, 16, 16) }
     override fun paintComponent(g: Graphics) {
         val g2 = g.create() as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
@@ -92,6 +96,8 @@ private fun transparent(c: Component) {
 }
 
 private enum class Shape { PLAY, PAUSE, PREVIOUS, NEXT, SHUFFLE, REPEAT, HEART }
+private data class WrappedEntry(val title: String, val detail: String)
+private data class HomeEntry(val title: String, val detail: String, val heading: Boolean)
 
 /** Íconos dibujados: no dependen de las fuentes instaladas. */
 private class Glyph(var shape: Shape, private val size: Int, private val color: Color? = null) : Icon {
@@ -185,6 +191,7 @@ class Window(
 
     private var results = listOf<Song>()
     private var section = "Buscar"
+    private var artistName = ""
     private var openPlaylist: Playlist? = null
 
     private var queue = mutableListOf<Song>()
@@ -192,6 +199,8 @@ class Window(
     private var shuffle = false
     private var repeat = 0 // 0 no, 1 todo, 2 una
     private var retried = false
+    private var pendingPlayCount = false
+    private var lastStatsPositionMs = 0L
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
     private var lyrics: SongLyrics? = null
@@ -211,9 +220,12 @@ class Window(
     private val search = JTextField()
     private val searchBar = JPanel(BorderLayout(8, 0))
     private val heading = plain(JLabel("Buscar"))
+    private val artistCover = JLabel()
     private val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0))
     private val status = plain(JLabel(" "))
     private val nav = ButtonGroup()
+    private val discordStatus = plain(JLabel("Discord: sin configurar"))
+    private val discord = DiscordPresence { discordStatus.text = it }
 
     private val cover = JLabel()
     private val title = plain(JLabel("Nada sonando"))
@@ -232,15 +244,24 @@ class Window(
         setSize(1100, 680)
         setLocationRelativeTo(null)
 
-        contentPane = object : JPanel(BorderLayout(8, 8)) {
+        contentPane = object : JPanel(BorderLayout(10, 10)) {
             override fun paintComponent(g: Graphics) { g.color = frameColor(); g.fillRect(0, 0, width, height) }
-        }.apply { border = BorderFactory.createEmptyBorder(8, 8, 0, 8) }
+        }.apply { border = BorderFactory.createEmptyBorder(10, 10, 0, 10) }
         add(sidebar(), BorderLayout.WEST)
         add(center(), BorderLayout.CENTER)
         add(side(), BorderLayout.EAST)
         add(playerBar(), BorderLayout.SOUTH)
+        if (library.discordApplicationId.isNotBlank()) {
+            discord.configure(library.discordApplicationId)
+        }
+        addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(e: java.awt.event.WindowEvent?) {
+                library.save()
+                discord.close()
+            }
+        })
         listen()
-        show("Buscar")
+        show("Inicio")
         if (player == null) status.text = "No se pudo iniciar VLC: no va a sonar nada."
     }
 
@@ -253,8 +274,8 @@ class Window(
         }
         paintLogo()
         val buttons = JPanel(GridLayout(0, 1, 0, 4))
-        for (name in listOf("Buscar", "Favoritos", "Historial", "Playlists")) {
-            val button = JToggleButton(name, name == "Buscar")
+        for (name in listOf("Inicio", "Buscar", "Favoritos", "Historial", "Playlists", "Wrapped")) {
+            val button = JToggleButton(name, name == "Inicio")
             button.horizontalAlignment = SwingConstants.LEFT
             button.putClientProperty("JButton.buttonType", "toolBarButton")
             button.font = button.font.deriveFont(Font.BOLD, 14f)
@@ -266,6 +287,9 @@ class Window(
         top.add(logo, BorderLayout.NORTH)
         top.add(buttons, BorderLayout.CENTER)
         add(top, BorderLayout.NORTH)
+        val libraryHeading = JLabel("TU BIBLIOTECA")
+        libraryHeading.font = libraryHeading.font.deriveFont(Font.BOLD, 11f)
+        libraryHeading.foreground = UIManager.getColor("Label.disabledForeground")
         libraryList.fixedCellHeight = 52
         libraryList.cellRenderer = SongRenderer(40) { libraryList.repaint() }
         libraryList.addListSelectionListener {
@@ -275,7 +299,12 @@ class Window(
                 SwingUtilities.invokeLater { refresh() }
             }
         }
-        add(JScrollPane(libraryList), BorderLayout.CENTER)
+        add(JPanel(BorderLayout(0, 8)).apply {
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(18, 0, 8, 0)
+            add(libraryHeading, BorderLayout.NORTH)
+            add(JScrollPane(libraryList), BorderLayout.CENTER)
+        }, BorderLayout.CENTER)
         val theme = JButton("Cambiar tema")
         theme.addActionListener {
             library.dark = !library.dark
@@ -284,7 +313,16 @@ class Window(
             FlatLaf.updateUI()
             paintLogo()
         }
-        add(theme, BorderLayout.SOUTH)
+        val footer = JPanel(GridLayout(0, 1, 0, 6)).apply {
+            isOpaque = false
+            add(discordStatus)
+            add(JButton("Configurar Discord").apply {
+                toolTipText = "Configura Rich Presence con tu Application ID pública"
+                addActionListener { configureDiscord() }
+            })
+            add(theme)
+        }
+        add(footer, BorderLayout.SOUTH)
     }
 
     private fun center() = Card().apply {
@@ -297,12 +335,14 @@ class Window(
         searchBar.add(go, BorderLayout.EAST)
 
         heading.font = heading.font.deriveFont(Font.BOLD, 30f)
-        val header = JPanel(BorderLayout())
+        artistCover.preferredSize = Dimension(88, 88)
+        val header = JPanel(BorderLayout(14, 0))
+        header.add(artistCover, BorderLayout.WEST)
         header.add(heading, BorderLayout.CENTER)
         header.add(actions, BorderLayout.EAST)
-        val top = JPanel(BorderLayout(0, 12))
-        top.add(searchBar, BorderLayout.NORTH)
-        top.add(header, BorderLayout.SOUTH)
+        val top = JPanel(BorderLayout(0, 14))
+        top.add(header, BorderLayout.NORTH)
+        top.add(searchBar, BorderLayout.SOUTH)
 
         list.fixedCellHeight = 60
         list.addMouseMotionListener(object : MouseAdapter() {
@@ -406,8 +446,19 @@ class Window(
             if (!volume.valueIsAdjusting) library.save()
         }
         val right = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 16))
+        val videoButton = JButton("Video")
+        videoButton.toolTipText = "Ver video musical sin detener la música"
+        videoButton.addActionListener { queue.getOrNull(index)?.let(::openVideo) }
         right.add(favoriteButton)
+        right.add(videoButton)
         right.add(volume)
+        artist.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+        artist.toolTipText = "Abrir página del artista"
+        artist.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                queue.getOrNull(index)?.let(::openArtist)
+            }
+        })
 
         add(info, BorderLayout.WEST)
         add(middle, BorderLayout.CENTER)
@@ -447,6 +498,101 @@ class Window(
 
     private fun ui(block: () -> Unit) = SwingUtilities.invokeLater(block)
 
+    private fun openArtist(song: Song) {
+        artistName = song.artist
+        section = "Artista"
+        openPlaylist = null
+        results = emptyList()
+        status.text = "Cargando canciones de ${song.artist}…"
+        refresh()
+        scope.launch {
+            try {
+                showResults(extractor.search(song.artist))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status.text = "No se pudo cargar la página del artista: ${e.message}"
+            }
+        }
+    }
+
+    private fun openVideo(song: Song) {
+        val mediaFactory = factory ?: run {
+            JOptionPane.showMessageDialog(this, "El reproductor de video no está disponible.")
+            return
+        }
+        val dialog = JDialog(this, "Video musical · ${song.title}", false)
+        val canvas = Canvas()
+        canvas.background = Color.BLACK
+        canvas.preferredSize = Dimension(960, 540)
+        val message = plain(JLabel("Cargando video musical…"))
+        val player = try {
+            mediaFactory.mediaPlayers().newMediaPlayer().also { videoPlayer ->
+                videoPlayer.videoSurface().set(mediaFactory.videoSurfaces().newVideoSurface(canvas))
+            }
+        } catch (e: Exception) {
+            JOptionPane.showMessageDialog(this, "No se pudo iniciar el video: ${e.message}")
+            dialog.dispose()
+            return
+        }
+        val content = JPanel(BorderLayout(0, 8)).apply {
+            border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
+            add(canvas, BorderLayout.CENTER)
+            add(message, BorderLayout.SOUTH)
+        }
+        dialog.contentPane = content
+        dialog.defaultCloseOperation = JDialog.DISPOSE_ON_CLOSE
+        dialog.addWindowListener(object : WindowAdapter() {
+            override fun windowClosed(e: java.awt.event.WindowEvent?) {
+                player.controls().stop()
+                player.release()
+            }
+        })
+        dialog.pack()
+        dialog.setLocationRelativeTo(this)
+        dialog.isVisible = true
+        scope.launch {
+            try {
+                val video = extractor.resolveVideo(song)
+                ui {
+                    if (dialog.isDisplayable) {
+                        message.text = "${song.title} · ${song.artist}"
+                        val started = player.media().play(
+                            video.url,
+                            ":http-user-agent=${video.userAgent}",
+                            ":http-reconnect",
+                            ":no-audio"
+                        )
+                        if (!started) message.text = "VLC no pudo iniciar este video."
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui { if (dialog.isDisplayable) message.text = "No se pudo cargar el video: ${e.message}" }
+            }
+        }
+    }
+
+    private fun configureDiscord() {
+        val id = JOptionPane.showInputDialog(
+            this,
+            "Pegá la Application ID pública de tu aplicación en Discord Developer Portal.\n" +
+                "No es un token ni una contraseña.",
+            library.discordApplicationId
+        )?.trim() ?: return
+        if (id.isNotEmpty() && id.any { it !in '0'..'9' }) {
+            JOptionPane.showMessageDialog(this, "La Application ID debe contener solo números.")
+            return
+        }
+        library.discordApplicationId = id
+        library.save()
+        discord.configure(id)
+        if (id.isNotEmpty() && player?.status()?.isPlaying == true) {
+            queue.getOrNull(index)?.let(discord::setPlaying)
+        }
+    }
+
     private fun popup(e: MouseEvent) {
         if (!e.isPopupTrigger) return
         val row = list.locationToIndex(e.point)
@@ -461,6 +607,8 @@ class Window(
                 if (answer == JOptionPane.YES_OPTION) { library.playlists.remove(value); library.save(); refresh() }
             }
             is Song -> {
+                item("Ver página del artista") { openArtist(value) }
+                item("Ver video musical") { openVideo(value) }
                 item(if (library.isFavorite(value)) "Quitar de favoritos" else "Agregar a favoritos") {
                     library.toggleFavorite(value); refresh()
                 }
@@ -505,13 +653,37 @@ class Window(
 
     fun refresh() {
         val playlist = openPlaylist
-        val home = playlist == null && section == "Buscar" && results.isEmpty()
+        val home = playlist == null && section == "Inicio"
+        val artistPage = section == "Artista"
+        val wrapped = section == "Wrapped"
+        artistCover.isVisible = artistPage
+        if (artistPage) {
+            artistCover.icon = Covers.get(results.firstOrNull()?.thumbnailUrl, 88) { artistCover.repaint() }
+        }
         heading.text = playlist?.name
-            ?: if (home) (if (library.history.isEmpty()) "¿Qué querés escuchar?" else "Escuchado recientemente") else section
+            ?: if (home) "Tu música, a mano"
+            else if (wrapped) "Tu Wrapped ${Calendar.getInstance().get(Calendar.YEAR)}"
+            else if (artistPage) artistName else section
         libraryModel.clear()
         library.playlists.forEach(libraryModel::addElement)
         searchBar.isVisible = section == "Buscar"
         actions.removeAll()
+        if (wrapped) {
+            actions.add(JButton("Borrar estadísticas").apply {
+                addActionListener {
+                    val answer = JOptionPane.showConfirmDialog(
+                        this@Window,
+                        "Se borrarán las estadísticas locales. El historial y las playlists no cambian.",
+                        "Borrar Wrapped",
+                        JOptionPane.YES_NO_OPTION
+                    )
+                    if (answer == JOptionPane.YES_OPTION) {
+                        library.clearListeningStats()
+                        refresh()
+                    }
+                }
+            })
+        }
         if (section == "Playlists" && playlist == null) {
             actions.add(JButton("Nueva playlist").apply { addActionListener { newPlaylist() } })
         }
@@ -522,11 +694,55 @@ class Window(
             })
         }
         val items: List<Any> = when {
+            home -> buildList {
+                if (library.history.isNotEmpty()) {
+                    add(HomeEntry("Seguí escuchando", "Reproducido recientemente", true))
+                    addAll(library.history.take(6))
+                }
+                if (library.favorites.isNotEmpty()) {
+                    add(HomeEntry("Tus favoritos", "${library.favorites.size} canciones guardadas", true))
+                    addAll(library.favorites.take(6))
+                }
+                if (library.playlists.isNotEmpty()) {
+                    add(HomeEntry("Tus playlists", "${library.playlists.size} colecciones", true))
+                    addAll(library.playlists.take(6))
+                }
+                if (isEmpty()) {
+                    add(HomeEntry("Tu biblioteca está vacía", "Buscá música y guardala para encontrarla acá.", true))
+                }
+            }
+            wrapped -> {
+                val summary = library.listeningStats.wrappedSummary(Calendar.getInstance().get(Calendar.YEAR))
+                status.text = "Se cuentan desde esta versión y se guardan solo en este dispositivo."
+                buildList {
+                    if (summary.totalPlays == 0) {
+                        add(WrappedEntry("Aún no hay estadísticas", "Escuchá música para crear tu Wrapped"))
+                    } else {
+                        add(
+                            WrappedEntry(
+                                "${summary.listenedMs / 3_600_000} h " +
+                                    "${(summary.listenedMs / 60_000) % 60} min escuchados",
+                                "${summary.totalPlays} reproducciones · ${summary.uniqueSongs} canciones"
+                            )
+                        )
+                        summary.topArtist?.let {
+                            add(WrappedEntry("Artista top: $it", "${summary.topArtistPlays} reproducciones"))
+                        }
+                        summary.topSongs.forEachIndexed { index, song ->
+                            add(
+                                WrappedEntry(
+                                    "${index + 1}. ${song.title}",
+                                    "${song.artist} · ${song.plays} reproducciones"
+                                )
+                            )
+                        }
+                    }
+                }
+            }
             playlist != null -> playlist.songs
             section == "Favoritos" -> library.favorites
             section == "Historial" -> library.history
             section == "Playlists" -> library.playlists
-            home -> library.history
             else -> results
         }
         model.clear()
@@ -553,14 +769,21 @@ class Window(
     fun showResults(songs: List<Song>) {
         results = songs
         status.text = if (songs.isEmpty()) "Sin resultados" else "Doble clic para reproducir · clic derecho para más opciones"
-        if (section == "Buscar") refresh()
+        if (section == "Buscar" || section == "Artista") refresh()
     }
 
     private fun open(row: Int) {
         if (row < 0) return
         when (val value = model[row]) {
             is Playlist -> { openPlaylist = value; refresh() }
-            is Song -> start((0 until model.size).map { model[it] as Song }, row)
+            is Song -> {
+                val songs = if (section == "Inicio") {
+                    (0 until model.size).mapNotNull { model[it] as? Song }.distinctBy { it.url }
+                } else {
+                    (0 until model.size).mapNotNull { model[it] as? Song }
+                }
+                start(songs, songs.indexOfFirst { it.url == value.url }.coerceAtLeast(0))
+            }
         }
     }
 
@@ -575,6 +798,8 @@ class Window(
         val song = queue.getOrNull(at) ?: return
         index = at
         retried = isRetry
+        pendingPlayCount = !isRetry
+        lastStatsPositionMs = 0
         playJob?.cancel()
         player?.controls()?.stop()
         showSong(song)
@@ -653,7 +878,16 @@ class Window(
     private fun playing(value: Boolean) {
         playGlyph.shape = if (value) Shape.PAUSE else Shape.PLAY
         playButton.repaint()
-        if (value) player?.audio()?.setVolume(library.volume)
+        if (value) {
+            player?.audio()?.setVolume(library.volume)
+            if (pendingPlayCount) {
+                queue.getOrNull(index)?.let(library::recordPlay)
+                pendingPlayCount = false
+            }
+            queue.getOrNull(index)?.let(discord::setPlaying)
+        } else {
+            discord.setPlaying(null)
+        }
     }
 
     private fun previous() {
@@ -685,6 +919,12 @@ class Window(
     }
 
     private fun tick(ms: Long) {
+        val song = queue.getOrNull(index)
+        val listenedMs = ms - lastStatsPositionMs
+        if (player?.status()?.isPlaying == true && listenedMs in 1L..2_500L) {
+            song?.let { library.recordListeningTime(it, listenedMs) }
+        }
+        lastStatsPositionMs = ms
         elapsed.text = time(ms / 1000)
         val duration = player?.status()?.length() ?: 0
         if (duration > 0 && !seek.valueIsAdjusting) {
@@ -719,14 +959,30 @@ class Window(
             val (name, detail, url) = when (value) {
                 is Song -> Triple(value.title, "${value.artist} · ${time(value.durationSeconds)}", value.thumbnailUrl)
                 is Playlist -> Triple(value.name, "Canciones: ${value.songs.size}", value.songs.firstOrNull()?.thumbnailUrl)
+                is WrappedEntry -> Triple(value.title, value.detail, null)
+                is HomeEntry -> Triple(value.title, value.detail, null)
                 else -> Triple("", "", null)
             }
             fun safe(t: String) = t.replace("&", "&amp;").replace("<", "&lt;")
             val heart = if (value is Song && library.isFavorite(value)) " ♥" else ""
-            text = "<html><b>${safe(name)}</b>$heart<br><font color='#8B8E97'>${safe(detail)}</font></html>"
-            icon = Covers.get(url, coverSize, repaintList)
+            text = if (value is HomeEntry) {
+                if (value.heading) "<html><b>${safe(name)}</b><br><font color='#8B8E97'>${safe(detail)}</font></html>"
+                else "<html>${safe(name)}<br><font color='#8B8E97'>${safe(detail)}</font></html>"
+            } else {
+                "<html><b>${safe(name)}</b>$heart<br><font color='#8B8E97'>${safe(detail)}</font></html>"
+            }
+            icon = if (value is HomeEntry) null else Covers.get(url, coverSize, repaintList)
             iconTextGap = 12
-            border = BorderFactory.createEmptyBorder(4, 10, 4, 10)
+            border = BorderFactory.createEmptyBorder(
+                if (value is HomeEntry && value.heading) 12 else 4,
+                10,
+                if (value is HomeEntry && value.heading) 8 else 4,
+                10
+            )
+            if (value is HomeEntry && value.heading) {
+                font = font.deriveFont(Font.BOLD, 14f)
+                foreground = UIManager.getColor("Component.accentColor") ?: LIME
+            }
             if (l === list && i == hover && !selected) background = hoverColor()
             if (value is Song && value.url == queue.getOrNull(index)?.url)
                 foreground = UIManager.getColor("Component.accentColor") ?: LIME

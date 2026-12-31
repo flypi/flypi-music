@@ -1,5 +1,8 @@
 package com.example.musica.ui
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.drawable.Drawable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
@@ -7,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,6 +63,8 @@ internal fun NowPlayingScreen(
     onClose: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenArtist: (Song) -> Unit,
+    onOpenVideo: (Song) -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     download: Download?,
@@ -75,21 +81,36 @@ internal fun NowPlayingScreen(
 ) {
     BackHandler(onBack = onClose)
     var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var artworkColor by remember(song.thumbnailUrl) { mutableStateOf<Color?>(null) }
     // Vuelve a buscar si cambia la canción con la letra abierta
     LaunchedEffect(showLyrics, song.url) {
         if (showLyrics) onLoadLyrics(song)
     }
     Surface(Modifier.fillMaxSize()) {
         val colors = MaterialTheme.colorScheme
-        BoxWithConstraints(
+        val accent = artworkColor ?: colors.primaryContainer
+        val tintAlpha = if (colors.surface.luminance() < 0.5f) 0.72f else 0.36f
+        val playerColors = colors.copy(
+            primary = accent,
+            onPrimary = if (accent.luminance() > 0.5f) Color.Black else Color.White,
+            primaryContainer = accent.copy(alpha = 0.28f),
+            onPrimaryContainer = colors.onSurface,
+            secondary = accent
+        )
+        MaterialTheme(colorScheme = playerColors) {
+            BoxWithConstraints(
             Modifier
                 .background(
                     Brush.verticalGradient(
-                        listOf(colors.primaryContainer.copy(alpha = 0.6f), colors.surface)
+                        listOf(
+                            accent.copy(alpha = tintAlpha),
+                            accent.copy(alpha = tintAlpha * 0.48f),
+                            colors.surface
+                        )
                     )
                 )
                 .systemBarsPadding()
-        ) {
+            ) {
             // Acotada también por el alto para que entre en horizontal
             val coverSize = min(maxWidth - 48.dp, maxHeight * 0.45f)
             Column(
@@ -109,12 +130,15 @@ internal fun NowPlayingScreen(
                                 label,
                                 Modifier
                                     .clip(CircleShape)
-                                    .background(if (selected) colors.primary else Color.Transparent)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                                    )
                                     .selectable(selected = selected, role = Role.Tab) {
                                         showLyrics = lyricsTab
                                     }
                                     .padding(horizontal = 28.dp, vertical = 10.dp),
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -143,7 +167,10 @@ internal fun NowPlayingScreen(
                             .size(coverSize)
                             .shadow(24.dp, RoundedCornerShape(28.dp))
                             .clip(RoundedCornerShape(28.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        onSuccess = { state ->
+                            artworkColor = sampleArtworkColor(state.result.drawable)
+                        }
                     )
                 }
                 Column(Modifier.padding(horizontal = 24.dp)) {
@@ -157,6 +184,7 @@ internal fun NowPlayingScreen(
                             )
                             Text(
                                 song.artist,
+                                modifier = Modifier.clickable { onOpenArtist(song) },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyLarge,
@@ -182,7 +210,7 @@ internal fun NowPlayingScreen(
                     Surface(
                         Modifier.fillMaxWidth().padding(vertical = 20.dp),
                         shape = MaterialTheme.shapes.large,
-                        color = colors.surfaceContainer
+                        color = colors.surfaceContainer.copy(alpha = 0.82f)
                     ) {
                         Row(
                             Modifier.padding(8.dp),
@@ -196,6 +224,7 @@ internal fun NowPlayingScreen(
                             IconButton(onClick = onOpenEqualizer) {
                                 Icon(Icons.Equalizer, "Ecualizador")
                             }
+                            TextButton(onClick = { onOpenVideo(song) }) { Text("Video") }
                             TextButton(onClick = onOpenQueue) { Text("Cola (${player.queue.size})") }
                         }
                     }
@@ -203,6 +232,29 @@ internal fun NowPlayingScreen(
             }
         }
     }
+}
+}
+
+private fun sampleArtworkColor(drawable: Drawable): Color? {
+    val copy = drawable.constantState?.newDrawable()?.mutate() ?: return null
+    val bitmap = Bitmap.createBitmap(5, 5, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    copy.setBounds(0, 0, bitmap.width, bitmap.height)
+    copy.draw(canvas)
+    var red = 0f
+    var green = 0f
+    var blue = 0f
+    for (x in 0 until bitmap.width) {
+        for (y in 0 until bitmap.height) {
+            val pixel = Color(bitmap.getPixel(x, y))
+            red += pixel.red
+            green += pixel.green
+            blue += pixel.blue
+        }
+    }
+    val count = (bitmap.width * bitmap.height).toFloat()
+    bitmap.recycle()
+    return Color(red / count, green / count, blue / count)
 }
 
 /** Cola actual, en el orden en que va a sonar. */

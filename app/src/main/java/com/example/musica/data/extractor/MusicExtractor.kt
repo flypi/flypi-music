@@ -25,6 +25,7 @@ import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.VideoStream
 
 data class Song(
     val url: String,
@@ -41,10 +42,18 @@ data class PlayableAudio(
     val userAgent: String
 )
 
+data class PlayableVideo(
+    val url: String,
+    val mimeType: String?,
+    val resolution: String,
+    val userAgent: String
+)
+
 /** Contrato del motor de extracción: la UI y el player no conocen NewPipe. */
 interface MusicExtractor {
     suspend fun search(query: String): List<Song>
     suspend fun resolveAudio(song: Song): PlayableAudio
+    suspend fun resolveVideo(song: Song): PlayableVideo
 }
 
 class NewPipeMusicExtractor(
@@ -90,6 +99,18 @@ class NewPipeMusicExtractor(
         )
     }
 
+    override suspend fun resolveVideo(song: Song): PlayableVideo = withContext(dispatcher) {
+        val info = StreamInfo.getInfo(youtube, song.url)
+        val best = pickVideo(info.videoStreams)
+            ?: throw IOException("No hay un video compatible para esta canción")
+        PlayableVideo(
+            url = best.content,
+            mimeType = best.format?.mimeType,
+            resolution = best.resolution,
+            userAgent = userAgentFor(best.content)
+        )
+    }
+
     private fun pickBest(streams: List<AudioStream>): AudioStream? {
         val direct = streams.filter {
             it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
@@ -103,6 +124,15 @@ class NewPipeMusicExtractor(
                 .thenBy { it.format == MediaFormat.WEBMA_OPUS }
         )
     }
+
+    private fun pickVideo(streams: List<VideoStream>): VideoStream? = streams
+        .filter {
+            it.isUrl &&
+                !it.isVideoOnly &&
+                it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                it.format?.mimeType == "video/mp4"
+        }
+        .maxByOrNull { it.resolution.filter(Char::isDigit).toIntOrNull() ?: 0 }
 
     /** La descarga del audio debe identificarse igual que el cliente que generó la URL. */
     private fun userAgentFor(url: String): String =

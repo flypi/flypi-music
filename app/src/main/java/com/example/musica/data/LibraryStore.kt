@@ -2,6 +2,7 @@ package com.example.musica.data
 
 import android.content.Context
 import com.example.musica.data.extractor.Song
+import java.util.Calendar
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,9 @@ class LibraryStore private constructor(context: Context) {
 
     private val _playlists = MutableStateFlow(loadPlaylists())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _listeningStats = MutableStateFlow(loadListeningStats())
+    val listeningStats: StateFlow<List<ListeningStat>> = _listeningStats.asStateFlow()
 
     /** Devuelve el id creado, o null si el nombre está vacío. */
     fun createPlaylist(name: String): String? {
@@ -84,6 +88,63 @@ class LibraryStore private constructor(context: Context) {
     fun clearHistory() {
         _history.value = emptyList()
         save(KEY_HISTORY, _history.value)
+    }
+
+    fun recordPlay(song: Song) = updateListeningStat(song) { it.copy(plays = it.plays + 1) }
+
+    fun recordListeningTime(song: Song, elapsedMs: Long) {
+        if (elapsedMs <= 0) return
+        updateListeningStat(song) { it.copy(listenedMs = it.listenedMs + elapsedMs) }
+    }
+
+    fun clearListeningStats() {
+        _listeningStats.value = emptyList()
+        prefs.edit().remove(KEY_LISTENING_STATS).apply()
+    }
+
+    private fun updateListeningStat(song: Song, update: (ListeningStat) -> ListeningStat) {
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val current = _listeningStats.value
+        val index = current.indexOfFirst { it.url == song.url && it.year == year }
+        val previous = current.getOrNull(index) ?: ListeningStat(
+            url = song.url,
+            title = song.title,
+            artist = song.artist,
+            year = year
+        )
+        val updated = update(previous).copy(title = song.title, artist = song.artist)
+        _listeningStats.value = if (index < 0) current + updated
+        else current.toMutableList().apply { set(index, updated) }
+        prefs.edit().putString(KEY_LISTENING_STATS, statsToJson(_listeningStats.value).toString()).apply()
+    }
+
+    private fun loadListeningStats(): List<ListeningStat> = runCatching {
+        val array = JSONArray(prefs.getString(KEY_LISTENING_STATS, "[]"))
+        List(array.length()) { index ->
+            val json = array.getJSONObject(index)
+            ListeningStat(
+                url = json.getString("url"),
+                title = json.optString("title"),
+                artist = json.optString("artist"),
+                year = json.getInt("year"),
+                plays = json.optInt("plays"),
+                listenedMs = json.optLong("listenedMs")
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun statsToJson(stats: List<ListeningStat>): JSONArray = JSONArray().apply {
+        stats.forEach { stat ->
+            put(
+                JSONObject()
+                    .put("url", stat.url)
+                    .put("title", stat.title)
+                    .put("artist", stat.artist)
+                    .put("year", stat.year)
+                    .put("plays", stat.plays)
+                    .put("listenedMs", stat.listenedMs)
+            )
+        }
     }
 
     private fun load(key: String): List<Song> = runCatching {
@@ -146,6 +207,7 @@ class LibraryStore private constructor(context: Context) {
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HISTORY = "history"
         private const val KEY_PLAYLISTS = "playlists"
+        private const val KEY_LISTENING_STATS = "listening_stats"
         private const val MAX_HISTORY = 50
 
         @Volatile

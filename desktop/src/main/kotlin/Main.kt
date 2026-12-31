@@ -12,7 +12,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.runBlocking
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 
-private fun vlc() = runCatching { MediaPlayerFactory("--no-video", "--quiet") }.getOrNull()
+private fun vlc() = runCatching { MediaPlayerFactory("--quiet") }.getOrNull()
 
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "--prueba") return test(File(args[1]))

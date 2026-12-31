@@ -5,6 +5,7 @@ package com.example.musica.player
 import android.app.PendingIntent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -113,12 +114,20 @@ class MusicPlaybackService : MediaSessionService() {
         store.restore(player)
         player.addListener(RecoveryListener(player))
         player.addListener(store.saver(player))
-        player.addListener(HistoryRecorder(player, LibraryStore.get(this)))
+        val library = LibraryStore.get(this)
+        val historyRecorder = HistoryRecorder(player, library)
+        player.addListener(historyRecorder)
         attachEffects(player)
         scope.launch(Dispatchers.Main) {
             while (isActive) {
                 delay(5_000)
-                if (player.isPlaying) store.savePosition(player)
+                val now = SystemClock.elapsedRealtime()
+                val elapsed = (now - previousStatsTick).coerceIn(0, 10_000)
+                previousStatsTick = now
+                if (player.isPlaying) {
+                    store.savePosition(player)
+                    player.currentMediaItem?.let { historyRecorder.recordListeningTime(it, elapsed) }
+                }
             }
         }
 
@@ -228,6 +237,14 @@ class MusicPlaybackService : MediaSessionService() {
         private val player: Player,
         private val library: LibraryStore
     ) : Player.Listener {
+        private var pendingPlay = false
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem == null) return
+            pendingPlay = true
+            recordPendingPlay()
+        }
+
         override fun onEvents(p: Player, events: Player.Events) {
             if (!events.containsAny(
                     Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -245,6 +262,37 @@ class MusicPlaybackService : MediaSessionService() {
                     thumbnailUrl = data.artworkUri?.toString()
                 )
             )
+            recordPendingPlay()
+        }
+
+        fun recordListeningTime(mediaItem: MediaItem, elapsedMs: Long) {
+            val data = mediaItem.mediaMetadata
+            library.recordListeningTime(
+                Song(
+                    url = mediaItem.mediaId,
+                    title = data.title?.toString().orEmpty(),
+                    artist = data.artist?.toString().orEmpty(),
+                    durationSeconds = (data.durationMs ?: 0) / 1000,
+                    thumbnailUrl = data.artworkUri?.toString()
+                ),
+                elapsedMs
+            )
+        }
+
+        private fun recordPendingPlay() {
+            if (!pendingPlay || !player.isPlaying) return
+            val item = player.currentMediaItem ?: return
+            val data = item.mediaMetadata
+            library.recordPlay(
+                Song(
+                    url = item.mediaId,
+                    title = data.title?.toString().orEmpty(),
+                    artist = data.artist?.toString().orEmpty(),
+                    durationSeconds = (data.durationMs ?: 0) / 1000,
+                    thumbnailUrl = data.artworkUri?.toString()
+                )
+            )
+            pendingPlay = false
         }
     }
 
@@ -308,6 +356,8 @@ class MusicPlaybackService : MediaSessionService() {
         const val MAX_RETRIES = 2
         const val MAX_SKIPS = 3
     }
+
+    private var previousStatsTick = SystemClock.elapsedRealtime()
 }
 
 /** Cache en memoria de URLs resueltas, con vencimiento. */

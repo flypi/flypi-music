@@ -14,9 +14,12 @@
 | | |
 |---|---|
 | **Búsqueda** | Por canción o artista, con reproducción de solo audio |
+| **Inicio** | Atajos a escuchados recientemente, favoritos y playlists |
+| **Artistas y videos** | Página del artista con más canciones y reproductor de video integrado; la música sigue sonando mientras el video va silenciado |
 | **Segundo plano** | Controles multimedia fuera de la app |
 | **Cola** | Aleatorio, repetir y edición; se recuerda la última sesión |
 | **Biblioteca** | Favoritos, historial (50) y playlists |
+| **Wrapped** | Reproducciones, tiempo escuchado y canciones/artista más escuchados del año; datos locales |
 | **Sin conexión** | Descargas y caché de audio de hasta 512 MB |
 | **Letras** | Desde [LRCLIB](https://lrclib.net), sincronizadas cuando están disponibles |
 | **Sonido** | Ecualizador y refuerzo de graves (según el dispositivo) |
@@ -36,7 +39,11 @@ Es una compilación de prueba (debug). Si al actualizar Android rechaza la insta
 2. Descargá `flypi-music-pc-windows` y descomprimilo.
 3. Abrí `Flypi Music.bat`. Trae Java y VLC incluidos.
 
-Tiene búsqueda, reproducción, cola, aleatorio, repetir, favoritos, historial, playlists, letras y tema claro u oscuro. Todavía no tiene descargas ni ecualizador. Doble clic reproduce; clic derecho abre las opciones.
+Tiene inicio personalizado, búsqueda, páginas de artista, videos musicales, reproducción, cola, aleatorio, repetir, favoritos, historial, playlists, Wrapped, letras y tema claro u oscuro. El video se abre en una ventana aparte, va silenciado y no detiene la música. Todavía no tiene descargas ni ecualizador. Doble clic reproduce; clic derecho abre las opciones.
+
+Wrapped empieza a contar desde esta versión y guarda las estadísticas en el dispositivo.
+En PC, **Configurar Discord** activa Rich Presence con Discord abierto y la Application ID pública de una aplicación de Discord. Esta conexión no está disponible en Android.
+El video depende de que la canción tenga un stream MP4 progresivo compatible; no todos los videos ofrecen ese formato.
 
 ## Compilar
 

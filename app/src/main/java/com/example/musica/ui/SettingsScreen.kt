@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
-private enum class Confirm { HISTORY, CACHE }
+private enum class Confirm { HISTORY, CACHE, WRAPPED }
 
 @Composable
 internal fun SettingsScreen(
@@ -47,7 +47,10 @@ internal fun SettingsScreen(
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onClose: () -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    wrappedPlayCount: Int,
+    onOpenWrapped: () -> Unit,
+    onClearWrapped: () -> Unit
 ) {
     BackHandler(onBack = onClose)
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
@@ -62,6 +65,14 @@ internal fun SettingsScreen(
                 SectionCard("Notificaciones") { NotificationSection() }
                 SectionCard("Sonido") {
                     Button(onClick = onOpenEqualizer) { Text("Ecualizador y graves") }
+                }
+                SectionCard("Tu Wrapped") {
+                    Text("$wrappedPlayCount reproducciones guardadas en este dispositivo.")
+                    Button(onClick = onOpenWrapped) { Text("Ver resumen del año") }
+                    OutlinedButton(
+                        onClick = { confirm = Confirm.WRAPPED },
+                        enabled = wrappedPlayCount > 0
+                    ) { Text("Borrar estadísticas") }
                 }
                 SectionCard("Historial") {
                     Text("Canciones guardadas: $historyCount")
@@ -92,23 +103,37 @@ internal fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = {
-                Text(if (action == Confirm.HISTORY) "¿Borrar el historial?" else "¿Vaciar la caché?")
+                Text(
+                    when (action) {
+                        Confirm.HISTORY -> "¿Borrar el historial?"
+                        Confirm.CACHE -> "¿Vaciar la caché?"
+                        Confirm.WRAPPED -> "¿Borrar las estadísticas?"
+                    }
+                )
             },
             text = {
                 Text(
-                    if (action == Confirm.HISTORY) {
-                        "Tus favoritos y playlists no se tocan."
-                    } else {
-                        "La canción cargada en el reproductor se conserva. Las demás se " +
-                            "vuelven a descargar cuando las escuches. Las descargas no se borran."
+                    when (action) {
+                        Confirm.HISTORY -> "Tus favoritos y playlists no se tocan."
+                        Confirm.CACHE -> "La canción cargada en el reproductor se conserva. " +
+                            "Las demás se vuelven a descargar cuando las escuches. " +
+                            "Las descargas no se borran."
+                        Confirm.WRAPPED -> "Se borrarán las estadísticas locales de escucha. " +
+                            "Tu historial, favoritos y playlists no se modifican."
                     }
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (action == Confirm.HISTORY) onClearHistory() else onClearCache()
+                    when (action) {
+                        Confirm.HISTORY -> onClearHistory()
+                        Confirm.CACHE -> onClearCache()
+                        Confirm.WRAPPED -> onClearWrapped()
+                    }
                     confirm = null
-                }) { Text(if (action == Confirm.HISTORY) "Borrar" else "Vaciar") }
+                }) {
+                    Text(if (action == Confirm.CACHE) "Vaciar" else "Borrar")
+                }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancelar") } }
         )
