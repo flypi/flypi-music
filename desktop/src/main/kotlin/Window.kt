@@ -33,19 +33,65 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 private val LIME = Color(0xC6F24E)
 private val INK = Color(0x101114)
 
+private var darkMode = true
+private fun frameColor() = if (darkMode) Color(0x000000) else Color(0xE4E4DF)
+private fun hoverColor() = if (darkMode) Color(0x26272B) else Color(0xEEEEE8)
+
 fun applyTheme(dark: Boolean) {
+    darkMode = dark
+    val card = if (dark) "#121214" else "#FFFFFF"
     FlatLaf.setGlobalExtraDefaults(
         mapOf(
             "@accentColor" to if (dark) "#C6F24E" else "#4A6400",
-            "@background" to if (dark) "#101114" else "#FAFAF5",
-            "Component.arc" to "16", "Button.arc" to "20", "TextComponent.arc" to "20",
+            "@background" to card,
+            "List.background" to card, "TabbedPane.background" to card,
+            "List.selectionBackground" to if (dark) "#2A2B30" else "#E6E6DF",
+            "List.selectionForeground" to if (dark) "#FFFFFF" else "#101114",
+            "List.selectionInactiveBackground" to if (dark) "#2A2B30" else "#E6E6DF",
+            "Component.arc" to "999", "Button.arc" to "999", "TextComponent.arc" to "999",
+            "Component.focusWidth" to "0", "ScrollPane.border" to "0,0,0,0",
+            "Slider.trackWidth" to "4", "Slider.thumbSize" to "12,12",
             "ScrollBar.width" to "10", "ScrollBar.thumbArc" to "999"
         )
     )
     if (dark) FlatDarkLaf.setup() else FlatLightLaf.setup()
 }
 
-private enum class Shape { PLAY, PAUSE, PREVIOUS, NEXT }
+/** Panel con esquinas redondeadas sobre el fondo de la ventana. */
+private class Card : JPanel(BorderLayout(0, 10)) {
+    init { isOpaque = false; border = BorderFactory.createEmptyBorder(12, 12, 12, 12) }
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.color = UIManager.getColor("Panel.background")
+        g2.fillRoundRect(0, 0, width, height, 16, 16)
+        g2.dispose()
+    }
+}
+
+/** Botón circular blanco (negro en tema claro) para reproducir. */
+private class RoundButton(icon: Icon) : JButton(icon) {
+    init {
+        isContentAreaFilled = false; isBorderPainted = false; isFocusPainted = false
+        preferredSize = Dimension(40, 40)
+    }
+    override fun getForeground(): Color = if (darkMode) INK else Color.WHITE
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.color = if (darkMode) Color.WHITE else INK
+        g2.fillOval((width - 38) / 2, (height - 38) / 2, 38, 38)
+        g2.dispose()
+        icon.paintIcon(this, g, (width - icon.iconWidth) / 2, (height - icon.iconHeight) / 2)
+    }
+}
+
+private fun transparent(c: Component) {
+    if (c is JPanel || c is JSlider) (c as JComponent).isOpaque = false
+    if (c is java.awt.Container) c.components.forEach(::transparent)
+}
+
+private enum class Shape { PLAY, PAUSE, PREVIOUS, NEXT, SHUFFLE, REPEAT, HEART }
 
 /** Íconos dibujados: no dependen de las fuentes instaladas. */
 private class Glyph(var shape: Shape, private val size: Int, private val color: Color? = null) : Icon {
@@ -67,6 +113,25 @@ private class Glyph(var shape: Shape, private val size: Int, private val color: 
             Shape.PAUSE -> { bar(0.2, 0.22); bar(0.58, 0.22) }
             Shape.PREVIOUS -> { bar(0.1, 0.14); g2.fill(triangle(0.9, 0.28)) }
             Shape.NEXT -> { g2.fill(triangle(0.1, 0.72)); bar(0.76, 0.14) }
+            Shape.SHUFFLE, Shape.REPEAT -> {
+                g2.stroke = java.awt.BasicStroke((s * 0.1).toFloat())
+                fun line(a: Double, b: Double, c: Double, d: Double) =
+                    g2.draw(java.awt.geom.Line2D.Double(a * s, b * s, c * s, d * s))
+                if (shape == Shape.SHUFFLE) {
+                    line(0.05, 0.25, 0.3, 0.25); line(0.3, 0.25, 0.65, 0.75); line(0.65, 0.75, 0.9, 0.75)
+                    line(0.05, 0.75, 0.3, 0.75); line(0.3, 0.75, 0.65, 0.25); line(0.65, 0.25, 0.9, 0.25)
+                    line(0.78, 0.12, 0.93, 0.25); line(0.93, 0.25, 0.78, 0.38)
+                    line(0.78, 0.62, 0.93, 0.75); line(0.93, 0.75, 0.78, 0.88)
+                } else {
+                    g2.drawRoundRect((0.08 * s).toInt(), (0.25 * s).toInt(), (0.84 * s).toInt(), (0.5 * s).toInt(), size / 3, size / 3)
+                    line(0.55, 0.1, 0.72, 0.25); line(0.72, 0.25, 0.55, 0.4)
+                }
+            }
+            Shape.HEART -> g2.fill(Path2D.Double().apply {
+                moveTo(0.5 * s, 0.88 * s)
+                curveTo(-0.3 * s, 0.35 * s, 0.25 * s, -0.1 * s, 0.5 * s, 0.28 * s)
+                curveTo(0.75 * s, -0.1 * s, 1.3 * s, 0.35 * s, 0.5 * s, 0.88 * s)
+            })
         }
         g2.dispose()
     }
@@ -132,6 +197,9 @@ class Window(
     private var lyrics: SongLyrics? = null
     private var activeLine = -1
     private var updatingSeek = false
+    private var hover = -1
+    private val libraryModel = DefaultListModel<Any>()
+    private val libraryList = JList(libraryModel)
 
     private val model = DefaultListModel<Any>()
     private val list = JList(model)
@@ -150,9 +218,9 @@ class Window(
     private val cover = JLabel()
     private val title = plain(JLabel("Nada sonando"))
     private val artist = plain(JLabel(" "))
-    private val playGlyph = Glyph(Shape.PLAY, 20, INK)
-    private val playButton = JButton(playGlyph)
-    private val favoriteButton = JToggleButton("Favorito")
+    private val playGlyph = Glyph(Shape.PLAY, 16)
+    private val playButton: JButton = RoundButton(playGlyph)
+    private val favoriteButton = JToggleButton(Glyph(Shape.HEART, 16))
     private val seek = JSlider(0, 1000, 0)
     private val elapsed = JLabel("0:00")
     private val total = JLabel("0:00")
@@ -164,6 +232,9 @@ class Window(
         setSize(1100, 680)
         setLocationRelativeTo(null)
 
+        contentPane = object : JPanel(BorderLayout(8, 8)) {
+            override fun paintComponent(g: Graphics) { g.color = frameColor(); g.fillRect(0, 0, width, height) }
+        }.apply { border = BorderFactory.createEmptyBorder(8, 8, 0, 8) }
         add(sidebar(), BorderLayout.WEST)
         add(center(), BorderLayout.CENTER)
         add(side(), BorderLayout.EAST)
@@ -173,19 +244,20 @@ class Window(
         if (player == null) status.text = "No se pudo iniciar VLC: no va a sonar nada."
     }
 
-    private fun sidebar() = JPanel(BorderLayout()).apply {
-        preferredSize = Dimension(180, 0)
-        border = BorderFactory.createEmptyBorder(16, 12, 16, 12)
+    private fun sidebar() = Card().apply {
+        preferredSize = Dimension(230, 0)
         val logo = JLabel()
         fun paintLogo() {
             val name = if (library.dark) "/logo_wordmark_dark.png" else "/logo_wordmark_light.png"
             logo.icon = ImageIcon(ImageIcon(javaClass.getResource(name)).image.getScaledInstance(150, 42, Image.SCALE_SMOOTH))
         }
         paintLogo()
-        val buttons = JPanel(GridLayout(0, 1, 0, 8))
+        val buttons = JPanel(GridLayout(0, 1, 0, 4))
         for (name in listOf("Buscar", "Favoritos", "Historial", "Playlists")) {
             val button = JToggleButton(name, name == "Buscar")
             button.horizontalAlignment = SwingConstants.LEFT
+            button.putClientProperty("JButton.buttonType", "toolBarButton")
+            button.font = button.font.deriveFont(Font.BOLD, 14f)
             button.addActionListener { openPlaylist = null; show(name) }
             nav.add(button)
             buttons.add(button)
@@ -194,6 +266,16 @@ class Window(
         top.add(logo, BorderLayout.NORTH)
         top.add(buttons, BorderLayout.CENTER)
         add(top, BorderLayout.NORTH)
+        libraryList.fixedCellHeight = 52
+        libraryList.cellRenderer = SongRenderer(40) { libraryList.repaint() }
+        libraryList.addListSelectionListener {
+            val chosen = libraryList.selectedValue as? Playlist
+            if (!it.valueIsAdjusting && chosen != null) {
+                section = "Playlists"; openPlaylist = chosen; nav.clearSelection()
+                SwingUtilities.invokeLater { refresh() }
+            }
+        }
+        add(JScrollPane(libraryList), BorderLayout.CENTER)
         val theme = JButton("Cambiar tema")
         theme.addActionListener {
             library.dark = !library.dark
@@ -205,17 +287,16 @@ class Window(
         add(theme, BorderLayout.SOUTH)
     }
 
-    private fun center() = JPanel(BorderLayout(0, 10)).apply {
-        border = BorderFactory.createEmptyBorder(16, 8, 8, 8)
+    private fun center() = Card().apply {
         search.putClientProperty("JTextField.placeholderText", "Canción o artista")
-        search.preferredSize = Dimension(0, 38)
+        search.preferredSize = Dimension(0, 44)
         val go = JButton("Buscar")
         search.addActionListener { find() }
         go.addActionListener { find() }
         searchBar.add(search, BorderLayout.CENTER)
         searchBar.add(go, BorderLayout.EAST)
 
-        heading.font = heading.font.deriveFont(Font.BOLD, 26f)
+        heading.font = heading.font.deriveFont(Font.BOLD, 30f)
         val header = JPanel(BorderLayout())
         header.add(heading, BorderLayout.CENTER)
         header.add(actions, BorderLayout.EAST)
@@ -224,14 +305,24 @@ class Window(
         top.add(header, BorderLayout.SOUTH)
 
         list.fixedCellHeight = 60
+        list.addMouseMotionListener(object : MouseAdapter() {
+            override fun mouseMoved(e: MouseEvent) {
+                val row = list.locationToIndex(e.point)
+                if (row != hover) { hover = row; list.repaint() }
+            }
+        })
+        list.addMouseListener(object : MouseAdapter() {
+            override fun mouseExited(e: MouseEvent) { hover = -1; list.repaint() }
+        })
         list.cellRenderer = SongRenderer(56 - 8) { list.repaint() }
         add(top, BorderLayout.NORTH)
         add(JScrollPane(list), BorderLayout.CENTER)
         add(status, BorderLayout.SOUTH)
     }
 
-    private fun side() = JTabbedPane().apply {
+    private fun side() = Card().apply {
         preferredSize = Dimension(290, 0)
+        val tabs = JTabbedPane()
         queueList.fixedCellHeight = 52
         queueList.cellRenderer = SongRenderer(40) { queueList.repaint() }
         lyricsList.cellRenderer = object : DefaultListCellRenderer() {
@@ -249,12 +340,13 @@ class Window(
                 return this
             }
         }
-        addTab("Cola", JScrollPane(queueList))
-        addTab("Letra", JScrollPane(lyricsList))
+        tabs.addTab("Cola", JScrollPane(queueList))
+        tabs.addTab("Letra", JScrollPane(lyricsList))
+        add(tabs, BorderLayout.CENTER)
     }
 
     private fun playerBar() = JPanel(BorderLayout(16, 0)).apply {
-        border = BorderFactory.createEmptyBorder(10, 16, 12, 16)
+        border = BorderFactory.createEmptyBorder(4, 8, 10, 8)
         val info = JPanel(BorderLayout(10, 0))
         info.preferredSize = Dimension(280, 64)
         cover.preferredSize = Dimension(60, 60)
@@ -265,25 +357,33 @@ class Window(
         info.add(cover, BorderLayout.WEST)
         info.add(names, BorderLayout.CENTER)
 
-        val shuffleButton = JToggleButton("Aleatorio")
-        shuffleButton.addActionListener { shuffle = shuffleButton.isSelected }
+        val shuffleButton = JToggleButton(Glyph(Shape.SHUFFLE, 16))
+        shuffleButton.toolTipText = "Aleatorio"
+        shuffleButton.addActionListener {
+            shuffle = shuffleButton.isSelected
+            shuffleButton.foreground = UIManager.getColor(if (shuffle) "Component.accentColor" else "Button.foreground")
+        }
         val previous = JButton(Glyph(Shape.PREVIOUS, 16))
         previous.toolTipText = "Anterior"
         previous.addActionListener { previous() }
-        playButton.background = LIME
-        playButton.putClientProperty("JButton.buttonType", "roundRect")
-        playButton.preferredSize = Dimension(56, 40)
         playButton.toolTipText = "Reproducir o pausar"
         playButton.addActionListener { toggle() }
         val next = JButton(Glyph(Shape.NEXT, 16))
         next.toolTipText = "Siguiente"
         next.addActionListener { advance(manual = true) }
-        val repeatButton = JButton("Repetir: no")
+        val repeatButton = JButton(Glyph(Shape.REPEAT, 16))
+        repeatButton.toolTipText = "Repetir: no"
         repeatButton.addActionListener {
             repeat = (repeat + 1) % 3
-            repeatButton.text = "Repetir: " + listOf("no", "todo", "una")[repeat]
+            val mode = listOf("no", "todo", "una")[repeat]
+            repeatButton.toolTipText = "Repetir: $mode"
+            repeatButton.text = if (repeat == 2) "1" else ""
+            repeatButton.foreground = UIManager.getColor(if (repeat == 0) "Button.foreground" else "Component.accentColor")
         }
         val controls = JPanel(FlowLayout(FlowLayout.CENTER, 8, 0))
+        listOf(shuffleButton, previous, next, repeatButton).forEach { it.putClientProperty("JButton.buttonType", "toolBarButton") }
+        favoriteButton.putClientProperty("JButton.buttonType", "toolBarButton")
+        favoriteButton.toolTipText = "Favorito"
         listOf(shuffleButton, previous, playButton, next, repeatButton).forEach { controls.add(it) }
         val progress = JPanel(BorderLayout(8, 0))
         progress.add(elapsed, BorderLayout.WEST)
@@ -312,6 +412,7 @@ class Window(
         add(info, BorderLayout.WEST)
         add(middle, BorderLayout.CENTER)
         add(right, BorderLayout.EAST)
+        transparent(this)
     }
 
     private fun listen() {
@@ -404,7 +505,11 @@ class Window(
 
     fun refresh() {
         val playlist = openPlaylist
-        heading.text = playlist?.name ?: section
+        val home = playlist == null && section == "Buscar" && results.isEmpty()
+        heading.text = playlist?.name
+            ?: if (home) (if (library.history.isEmpty()) "¿Qué querés escuchar?" else "Escuchado recientemente") else section
+        libraryModel.clear()
+        library.playlists.forEach(libraryModel::addElement)
         searchBar.isVisible = section == "Buscar"
         actions.removeAll()
         if (section == "Playlists" && playlist == null) {
@@ -421,6 +526,7 @@ class Window(
             section == "Favoritos" -> library.favorites
             section == "Historial" -> library.history
             section == "Playlists" -> library.playlists
+            home -> library.history
             else -> results
         }
         model.clear()
@@ -621,6 +727,9 @@ class Window(
             icon = Covers.get(url, coverSize, repaintList)
             iconTextGap = 12
             border = BorderFactory.createEmptyBorder(4, 10, 4, 10)
+            if (l === list && i == hover && !selected) background = hoverColor()
+            if (value is Song && value.url == queue.getOrNull(index)?.url)
+                foreground = UIManager.getColor("Component.accentColor") ?: LIME
             return this
         }
     }

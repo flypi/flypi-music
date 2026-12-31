@@ -21,7 +21,8 @@ jobs:
       - name: Armar la carpeta portátil
         shell: bash
         run: |
-          set -e
+          set -eE
+          trap 'echo "::error::Falló (código $?): $BASH_COMMAND"' ERR
           mkdir -p "paquete/Flypi Music" salida
           dir="paquete/Flypi Music"
           cp -r desktop/build/install/flypi-music-pc/lib "$dir/"
@@ -37,10 +38,14 @@ jobs:
       - name: Probar el paquete y sacar una captura
         shell: bash
         run: |
+          set -eE
+          trap 'echo "::error::Falló (código $?): $BASH_COMMAND"' ERR
           cd "paquete/Flypi Music"
+          export PATH="$PWD/vlc:$PWD/runtime/bin:$PATH"
           export VLC_PLUGIN_PATH="$(cygpath -w "$PWD/vlc/plugins")"
           timeout 180 ./runtime/bin/java.exe -Xmx256m "-Djna.library.path=$(cygpath -w "$PWD/vlc")" -cp "lib/*" flypi.MainKt --prueba "$(cygpath -w "$GITHUB_WORKSPACE/salida")"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: flypi-music-pc-windows
           path: paquete/
