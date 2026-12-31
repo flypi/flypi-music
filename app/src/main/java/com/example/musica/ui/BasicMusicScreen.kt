@@ -70,6 +70,8 @@ import com.example.musica.data.Playlist
 import com.example.musica.data.equalizer.EqCapabilities
 import com.example.musica.data.equalizer.EqSettings
 import com.example.musica.data.extractor.Song
+import com.example.musica.data.podcast.Podcast
+import androidx.compose.material3.FilterChip
 import com.example.musica.player.PlayerState
 import com.example.musica.ui.theme.ThemeMode
 
@@ -77,6 +79,14 @@ data class MusicUiState(
     val results: List<Song> = emptyList(),
     val currentSong: Song? = null,
     val isSearching: Boolean = false,
+    val error: String? = null
+)
+
+data class PodcastUiState(
+    val results: List<Podcast> = emptyList(),
+    val open: Podcast? = null,
+    val episodes: List<Song> = emptyList(),
+    val isLoading: Boolean = false,
     val error: String? = null
 )
 
@@ -144,8 +154,13 @@ fun BasicMusicScreen(
     onLoadLyrics: (Song) -> Unit,
     equalizer: EqSettings,
     equalizerCapabilities: EqCapabilities?,
-    equalizerActions: EqualizerActions
+    equalizerActions: EqualizerActions,
+    podcasts: PodcastUiState,
+    onSearchPodcasts: (String) -> Unit,
+    onOpenPodcast: (Podcast) -> Unit,
+    onClosePodcast: () -> Unit
 ) {
+    var podcastMode by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val focus = LocalFocusManager.current
@@ -189,7 +204,7 @@ fun BasicMusicScreen(
     val songs = when (tab) {
         Tab.HOME -> emptyList()
         Tab.PLAYLISTS -> open?.songs.orEmpty()
-        Tab.SEARCH -> state.results
+        Tab.SEARCH -> if (podcastMode) podcasts.episodes else state.results
         Tab.FAVORITES -> favorites
         Tab.HISTORY -> history
         // Lo más nuevo primero
@@ -198,8 +213,9 @@ fun BasicMusicScreen(
     val favoriteUrls = remember(favorites) { favorites.mapTo(HashSet()) { it.url } }
     val submit = {
         focus.clearFocus()
-        onSearch(query)
+        if (podcastMode) onSearchPodcasts(query) else onSearch(query)
     }
+    BackHandler(enabled = tab == Tab.SEARCH && podcastMode && podcasts.open != null) { onClosePodcast() }
 
     Box(Modifier.fillMaxSize()) {
         Surface(
@@ -266,7 +282,7 @@ fun BasicMusicScreen(
                         onValueChange = { query = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("Canción o artista") },
+                        placeholder = { Text(if (podcastMode) "Nombre del podcast" else "Canción o artista") },
                         leadingIcon = { Icon(Icons.Search, contentDescription = null) },
                         shape = RoundedCornerShape(28.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -275,9 +291,18 @@ fun BasicMusicScreen(
                     Button(onClick = { submit() }) { Text("Buscar") }
                 }
 
-                if (tab == Tab.SEARCH && state.isSearching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (tab == Tab.SEARCH) Row(
+                    Modifier.padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(!podcastMode, { podcastMode = false }, { Text("Canciones") })
+                    FilterChip(podcastMode, { podcastMode = true }, { Text("Podcasts") })
+                }
 
-                (player.error ?: state.error.takeIf { tab == Tab.SEARCH })?.let {
+                val searching = if (podcastMode) podcasts.isLoading else state.isSearching
+                if (tab == Tab.SEARCH && searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+                (player.error ?: (if (podcastMode) podcasts.error else state.error).takeIf { tab == Tab.SEARCH })?.let {
                     Text(
                         it,
                         color = MaterialTheme.colorScheme.error,
@@ -401,8 +426,44 @@ fun BasicMusicScreen(
                             }
                         }
                     }
-                    if (tab == Tab.SEARCH && state.results.isEmpty() && !state.isSearching) {
+                    if (tab == Tab.SEARCH && !podcastMode && state.results.isEmpty() && !state.isSearching) {
                         item { EmptyState(Icons.Search, "Buscá una canción o un artista") }
+                    }
+                    if (tab == Tab.SEARCH && podcastMode) {
+                        val opened = podcasts.open
+                        if (opened != null) {
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = onClosePodcast) { Icon(Icons.Back, "Volver") }
+                                    Text(opened.title, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        } else if (podcasts.results.isEmpty() && !podcasts.isLoading) {
+                            item { EmptyState(Icons.Search, "Buscá un podcast") }
+                        } else {
+                            items(podcasts.results, key = { it.id }) { podcast ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clickable {
+                                            focus.clearFocus()
+                                            onOpenPodcast(podcast)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Cover(podcast.thumbnailUrl, 56.dp)
+                                    Column {
+                                        Text(podcast.title, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            podcast.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     val empty = when {
                         tab == Tab.SEARCH || tab == Tab.HOME -> false

@@ -21,6 +21,9 @@ import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.NewPipeMusicExtractor
 import com.example.musica.data.extractor.Song
 import com.example.musica.data.lyrics.LyricsRepository
+import com.example.musica.data.podcast.Podcast
+import com.example.musica.data.podcast.PodcastRepository
+import com.example.musica.ui.PodcastUiState
 import com.example.musica.player.MediaControllerManager
 import com.example.musica.ui.BasicMusicScreen
 import com.example.musica.ui.ArtistPageState
@@ -152,6 +155,48 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val podcastRepository = PodcastRepository()
+    private var podcastJob: Job? = null
+    private val _podcasts = MutableStateFlow(PodcastUiState())
+    val podcasts = _podcasts.asStateFlow()
+
+    fun searchPodcasts(query: String) {
+        if (query.isBlank()) return
+        loadPodcasts {
+            val results = podcastRepository.search(query.trim())
+            PodcastUiState(results = results, error = if (results.isEmpty()) "Sin resultados" else null)
+        }
+    }
+
+    fun openPodcast(podcast: Podcast) = loadPodcasts {
+        val episodes = podcastRepository.episodes(podcast)
+        _podcasts.value.copy(
+            open = podcast,
+            episodes = episodes,
+            isLoading = false,
+            error = if (episodes.isEmpty()) "Sin episodios" else null
+        )
+    }
+
+    fun closePodcast() {
+        podcastJob?.cancel()
+        _podcasts.update { it.copy(open = null, episodes = emptyList(), isLoading = false, error = null) }
+    }
+
+    private fun loadPodcasts(load: suspend () -> PodcastUiState) {
+        podcastJob?.cancel()
+        podcastJob = viewModelScope.launch {
+            _podcasts.update { it.copy(isLoading = true, error = null) }
+            try {
+                _podcasts.value = load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _podcasts.update { it.copy(isLoading = false, error = "Falló la carga: ${e.message}") }
+            }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) = theme.setMode(mode)
 
     fun toggleFavorite(song: Song) = library.toggleFavorite(song)
@@ -258,7 +303,12 @@ class MainActivity : ComponentActivity() {
                 val equalizer by viewModel.equalizer.collectAsStateWithLifecycle()
                 val equalizerCapabilities by
                     viewModel.equalizerCapabilities.collectAsStateWithLifecycle()
+                val podcasts by viewModel.podcasts.collectAsStateWithLifecycle()
                 BasicMusicScreen(
+                    podcasts = podcasts,
+                    onSearchPodcasts = viewModel::searchPodcasts,
+                    onOpenPodcast = viewModel::openPodcast,
+                    onClosePodcast = viewModel::closePodcast,
                     themeMode = themeMode,
                     onThemeModeChange = viewModel::setThemeMode,
                     state = ui,
