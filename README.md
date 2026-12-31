@@ -14,6 +14,7 @@
 | | |
 |---|---|
 | **Búsqueda** | Por canción o artista, con reproducción de solo audio |
+| **Podcasts** | Buscar podcasts de YouTube Music y escuchar sus episodios, en Android y PC |
 | **Inicio** | Atajos a escuchados recientemente, favoritos y playlists |
 | **Artistas y videos** | Página del artista con más canciones y, en Android, video integrado; la música sigue sonando mientras el video va silenciado |
 | **Segundo plano** | Controles multimedia fuera de la app |

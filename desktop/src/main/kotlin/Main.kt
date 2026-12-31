@@ -3,6 +3,7 @@ package flypi
 import com.example.musica.data.extractor.NewPipeMusicExtractor
 import com.example.musica.data.extractor.Song
 import com.example.musica.data.lyrics.LyricLine
+import com.example.musica.data.podcast.PodcastRepository
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -41,6 +42,17 @@ private fun test(output: File) {
             println("Audio: " + extractor.resolveAudio(songs.first()).mimeType)
         }
     }.onFailure { println("Red (no bloquea la compilación): $it") }
+
+    runCatching {
+        runBlocking {
+            val repository = PodcastRepository()
+            val found = repository.search("historia")
+            println("Podcasts: ${found.size} resultados")
+            val episodes = repository.episodes(found.first())
+            println("Episodios: ${episodes.size}, primero: ${episodes.firstOrNull()?.durationSeconds} s")
+            println("Audio del episodio: " + extractor.resolveAudio(episodes.first()).mimeType)
+        }
+    }.onFailure { println("Podcasts (no bloquea la compilación): $it") }
 
     val library = Library(File(output, "prueba.json"))
     SwingUtilities.invokeAndWait {

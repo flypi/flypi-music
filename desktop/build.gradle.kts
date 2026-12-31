@@ -12,6 +12,7 @@ sourceSets.main {
         "**/Core.kt",
         "**/MusicExtractor.kt",
         "**/LyricsMatching.kt",
+        "**/PodcastRepository.kt",
         "**/ListeningStats.kt",
         "**/DiscordPresence.kt"
     )

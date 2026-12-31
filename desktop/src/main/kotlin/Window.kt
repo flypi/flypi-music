@@ -2,6 +2,8 @@ package flypi
 
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.Song
+import com.example.musica.data.podcast.Podcast
+import com.example.musica.data.podcast.PodcastRepository
 import com.example.musica.data.wrappedSummary
 import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLaf
@@ -189,6 +191,11 @@ class Window(
     private val player: MediaPlayer? = factory?.mediaPlayers()?.newMediaPlayer()
 
     private var results = listOf<Song>()
+    private val podcastRepository = PodcastRepository()
+    private var podcasts = listOf<Podcast>()
+    private var openPodcast: Podcast? = null
+    private var episodes = listOf<Song>()
+    private var podcastJob: Job? = null
     private var section = "Buscar"
     private var artistName = ""
     private var openPlaylist: Playlist? = null
@@ -273,7 +280,7 @@ class Window(
         }
         paintLogo()
         val buttons = JPanel(GridLayout(0, 1, 0, 4))
-        for (name in listOf("Inicio", "Buscar", "Favoritos", "Historial", "Playlists", "Wrapped")) {
+        for (name in listOf("Inicio", "Buscar", "Podcasts", "Favoritos", "Historial", "Playlists", "Wrapped")) {
             val button = JToggleButton(name, name == "Inicio")
             button.horizontalAlignment = SwingConstants.LEFT
             button.putClientProperty("JButton.buttonType", "toolBarButton")
@@ -598,11 +605,12 @@ class Window(
         }
         heading.text = playlist?.name
             ?: if (home) "Tu música, a mano"
+            else if (section == "Podcasts") openPodcast?.title ?: section
             else if (wrapped) "Tu Wrapped ${Calendar.getInstance().get(Calendar.YEAR)}"
             else if (artistPage) artistName else section
         libraryModel.clear()
         library.playlists.forEach(libraryModel::addElement)
-        searchBar.isVisible = section == "Buscar"
+        searchBar.isVisible = section == "Buscar" || section == "Podcasts"
         actions.removeAll()
         if (wrapped) {
             actions.add(JButton("Borrar estadísticas").apply {
@@ -628,6 +636,9 @@ class Window(
             actions.add(JButton("Reproducir").apply {
                 addActionListener { if (playlist.songs.isNotEmpty()) start(playlist.songs, 0) }
             })
+        }
+        if (section == "Podcasts" && openPodcast != null) {
+            actions.add(JButton("Volver").apply { addActionListener { closePodcast() } })
         }
         val items: List<Any> = when {
             home -> buildList {
@@ -679,6 +690,7 @@ class Window(
             section == "Favoritos" -> library.favorites
             section == "Historial" -> library.history
             section == "Playlists" -> library.playlists
+            section == "Podcasts" -> if (openPodcast != null) episodes else podcasts
             else -> results
         }
         model.clear()
@@ -690,6 +702,7 @@ class Window(
     private fun find() {
         val query = search.text.trim()
         if (query.isEmpty()) return
+        if (section == "Podcasts") return findPodcasts(query)
         status.text = "Buscando…"
         scope.launch {
             try {
@@ -698,6 +711,40 @@ class Window(
                 throw e
             } catch (e: Exception) {
                 status.text = "Falló la búsqueda: ${e.message}"
+            }
+        }
+    }
+
+    private fun findPodcasts(query: String) = loadPodcasts("Buscando…") {
+        podcasts = podcastRepository.search(query)
+        openPodcast = null
+        if (podcasts.isEmpty()) "Sin resultados" else "Doble clic para ver los episodios"
+    }
+
+    private fun showPodcast(podcast: Podcast) = loadPodcasts("Cargando episodios…") {
+        episodes = podcastRepository.episodes(podcast)
+        openPodcast = podcast
+        if (episodes.isEmpty()) "Sin episodios" else "Doble clic para reproducir"
+    }
+
+    private fun closePodcast() {
+        podcastJob?.cancel()
+        openPodcast = null
+        status.text = " "
+        refresh()
+    }
+
+    private fun loadPodcasts(message: String, load: suspend () -> String) {
+        podcastJob?.cancel()
+        status.text = message
+        podcastJob = scope.launch {
+            try {
+                status.text = load()
+                if (section == "Podcasts") refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status.text = "Falló la carga: ${e.message}"
             }
         }
     }
@@ -712,6 +759,7 @@ class Window(
         if (row < 0) return
         when (val value = model[row]) {
             is Playlist -> { openPlaylist = value; refresh() }
+            is Podcast -> showPodcast(value)
             is Song -> {
                 val songs = if (section == "Inicio") {
                     (0 until model.size).mapNotNull { model[it] as? Song }.distinctBy { it.url }
@@ -896,6 +944,7 @@ class Window(
                 is Song -> Triple(value.title, "${value.artist} · ${time(value.durationSeconds)}", value.thumbnailUrl)
                 is Playlist -> Triple(value.name, "Canciones: ${value.songs.size}", value.songs.firstOrNull()?.thumbnailUrl)
                 is WrappedEntry -> Triple(value.title, value.detail, null)
+                is Podcast -> Triple(value.title, value.detail, value.thumbnailUrl)
                 is HomeEntry -> Triple(value.title, value.detail, null)
                 else -> Triple("", "", null)
             }
