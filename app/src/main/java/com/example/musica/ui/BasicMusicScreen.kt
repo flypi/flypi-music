@@ -1,10 +1,15 @@
 package com.example.musica.ui
 
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.NavigationBarItem
@@ -178,12 +183,23 @@ fun BasicMusicScreen(
                 // Mientras hay una pantalla encima, TalkBack no debe leer la de abajo
                 .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
         ) {
-            Column(Modifier.systemBarsPadding().imePadding()) {
+            val glow = MaterialTheme.colorScheme.primaryContainer
+            Column(
+                Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            0f to glow.copy(alpha = 0.55f),
+                            0.35f to Color.Transparent
+                        )
+                    )
+                    .systemBarsPadding()
+                    .imePadding()
+            ) {
                 Row(
-                    Modifier.padding(start = 12.dp),
+                    Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.weight(1f)) { Wordmark(Modifier.height(32.dp)) }
+                    Box(Modifier.weight(1f)) { Wordmark(Modifier.height(30.dp)) }
                     IconButton(onClick = {
                         focus.clearFocus()
                         overlay = Overlay.SETTINGS
@@ -192,9 +208,8 @@ fun BasicMusicScreen(
                 }
                 Text(
                     tab.label,
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.headlineMedium
                 )
 
                 if (tab == Tab.SEARCH) Row(
@@ -260,16 +275,28 @@ fun BasicMusicScreen(
 
                 LazyColumn(Modifier.weight(1f)) {
                     if (tab == Tab.PLAYLISTS && open == null) {
-                        items(playlists, key = { it.id }) { playlist ->
-                            PlaylistRow(
-                                playlist = playlist,
-                                onClick = {
-                                    reorderingId = null
-                                    openId = playlist.id
-                                },
-                                onDelete = { toDelete = playlist }
-                            )
+                        items(playlists.chunked(2), key = { it.first().id }) { pair ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                pair.forEach { playlist ->
+                                    PlaylistCard(
+                                        playlist = playlist,
+                                        onClick = {
+                                            reorderingId = null
+                                            openId = playlist.id
+                                        },
+                                        onDelete = { toDelete = playlist },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
+                    }
+                    if (tab == Tab.SEARCH && state.results.isEmpty() && !state.isSearching) {
+                        item { EmptyState(Icons.Search, "Buscá una canción o un artista") }
                     }
                     val empty = when {
                         tab == Tab.SEARCH -> false
@@ -279,23 +306,10 @@ fun BasicMusicScreen(
                     }
                     if (empty) {
                         item {
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 64.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Icon(
-                                    tab.icon(),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(56.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    if (open != null) "Esta playlist está vacía" else tab.emptyText,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                            EmptyState(
+                                tab.icon(),
+                                if (open != null) "Esta playlist está vacía" else tab.emptyText
+                            )
                         }
                     }
                     if (open != null && reordering) {
@@ -320,18 +334,28 @@ fun BasicMusicScreen(
                                 selected = song.url == state.currentSong?.url,
                                 favorite = song.url in favoriteUrls,
                                 onToggleFavorite = { onToggleFavorite(song) },
-                                action = {
-                                    if (tab == Tab.DOWNLOADS && download?.status == DownloadStatus.ERROR) {
-                                        IconButton(onClick = { onRemoveDownload(song.url) }) {
-                                            Icon(Icons.Delete, "Quitar de descargas")
+                                menu = { close ->
+                                    if (download == null) {
+                                        MenuItem("Descargar", Icons.Download) {
+                                            close()
+                                            onDownload(song)
                                         }
-                                    } else if (open == null) {
-                                        IconButton(onClick = { songToAdd = song }) {
-                                            Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                                    }
+                                    if (open == null) {
+                                        MenuItem("Agregar a playlist", Icons.PlaylistAdd) {
+                                            close()
+                                            songToAdd = song
                                         }
                                     } else {
-                                        IconButton(onClick = { onRemoveFromPlaylist(open.id, song.url) }) {
-                                            Icon(Icons.Remove, "Quitar de la playlist")
+                                        MenuItem("Quitar de la playlist", Icons.Remove) {
+                                            close()
+                                            onRemoveFromPlaylist(open.id, song.url)
+                                        }
+                                    }
+                                    if (tab == Tab.DOWNLOADS && download?.status == DownloadStatus.ERROR) {
+                                        MenuItem("Quitar de descargas", Icons.Delete) {
+                                            close()
+                                            onRemoveDownload(song.url)
                                         }
                                     }
                                 }
@@ -535,22 +559,78 @@ private fun ThemeMenu(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
 }
 
 @Composable
-private fun PlaylistRow(playlist: Playlist, onClick: () -> Unit, onDelete: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+private fun PlaylistCard(
+    playlist: Playlist,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        Cover(playlist.songs.firstOrNull()?.thumbnailUrl, 56.dp)
-        Column(Modifier.weight(1f)) {
-            Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "Canciones: ${playlist.songs.size}",
-                style = MaterialTheme.typography.bodySmall
+        Column(Modifier.clickable(onClick = onClick)) {
+            AsyncImage(
+                model = playlist.songs.firstOrNull()?.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+            Row(
+                Modifier.padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(
+                        playlist.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "Canciones: ${playlist.songs.size}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                IconButton(onClick = onDelete) { Icon(Icons.Delete, "Borrar playlist") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(icon: ImageVector, message: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.padding(28.dp).size(48.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
-        IconButton(onClick = onDelete) { Icon(Icons.Delete, "Borrar playlist") }
+        Text(message, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+private fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -702,7 +782,7 @@ private fun SongRow(
     selected: Boolean,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
-    action: @Composable () -> Unit,
+    menu: @Composable (close: () -> Unit) -> Unit,
     onClick: () -> Unit
 ) {
     Row(
@@ -718,7 +798,7 @@ private fun SongRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Cover(song.thumbnailUrl, 56.dp)
+        Cover(song.thumbnailUrl, 60.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 song.title,
@@ -737,10 +817,17 @@ private fun SongRow(
                 color = if (failed) MaterialTheme.colorScheme.error else Color.Unspecified
             )
         }
+        var expanded by remember { mutableStateOf(false) }
         Row {
-            DownloadButton(download, onDownload, onRemoveDownload)
-            action()
+            // Solo se muestra cuando hay algo que informar
+            if (download != null) DownloadButton(download, onDownload, onRemoveDownload)
             FavoriteButton(favorite, onToggleFavorite)
+            Box {
+                IconButton(onClick = { expanded = true }) { Icon(Icons.More, "Más opciones") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    menu { expanded = false }
+                }
+            }
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.example.musica.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +49,7 @@ internal fun Cover(url: String?, size: Dp) {
         contentScale = ContentScale.Crop,
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
     )
 }
@@ -101,13 +104,13 @@ internal fun PlaybackControls(
         }
         IconButton(onClick = onPrevious) { Icon(Icons.Previous, "Anterior") }
         Box(contentAlignment = Alignment.Center) {
-            FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(56.dp)) {
+            FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp)) {
                 Icon(
                     if (playing) Icons.Pause else Icons.Play,
                     if (playing) "Pausar" else "Reproducir"
                 )
             }
-            if (player.isBuffering) CircularProgressIndicator(Modifier.size(64.dp))
+            if (player.isBuffering) CircularProgressIndicator(Modifier.size(84.dp))
         }
         IconButton(onClick = onNext) { Icon(Icons.Next, "Siguiente") }
         IconButton(onClick = onRepeat) {
@@ -189,6 +192,7 @@ internal object Icons {
     val Search = icon("M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z")
     val History = icon("M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z")
 
+    val More = icon("M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z")
     val Equalizer = icon("M10 20h4V4h-4v16zm-6 0h4v-8H4v8zM16 9v11h4V9h-4z")
 
     private fun icon(path: String): ImageVector = ImageVector.Builder(
@@ -236,4 +240,19 @@ internal fun Wordmark(modifier: Modifier = Modifier) {
         modifier = modifier,
         contentScale = ContentScale.Fit
     )
+}
+
+/** Bloque con título para Ajustes y Ecualizador. */
+@Composable
+internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
 }

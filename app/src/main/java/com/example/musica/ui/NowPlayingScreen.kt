@@ -1,5 +1,11 @@
 package com.example.musica.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.Brush
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -20,11 +26,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,23 +96,29 @@ internal fun NowPlayingScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                ScreenHeader("Reproduciendo", Icons.Collapse, "Cerrar reproductor", onClose) {
-                    IconButton(onClick = onOpenEqualizer) {
-                        Icon(Icons.Equalizer, "Ecualizador")
+                ScreenHeader("Reproduciendo", Icons.Collapse, "Cerrar reproductor", onClose)
+                Surface(
+                    Modifier.padding(bottom = 20.dp),
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh
+                ) {
+                    Row(Modifier.padding(4.dp)) {
+                        listOf(false to "Portada", true to "Letra").forEach { (lyricsTab, label) ->
+                            val selected = showLyrics == lyricsTab
+                            Text(
+                                label,
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) colors.primary else Color.Transparent)
+                                    .selectable(selected = selected, role = Role.Tab) {
+                                        showLyrics = lyricsTab
+                                    }
+                                    .padding(horizontal = 28.dp, vertical = 10.dp),
+                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
-                    IconButton(onClick = onOpenQueue) { Icon(Icons.Queue, "Ver cola") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !showLyrics,
-                        onClick = { showLyrics = false },
-                        label = { Text("Portada") }
-                    )
-                    FilterChip(
-                        selected = showLyrics,
-                        onClick = { showLyrics = true },
-                        label = { Text("Letra") }
-                    )
                 }
                 if (showLyrics) {
                     LyricsPanel(
@@ -131,7 +141,8 @@ internal fun NowPlayingScreen(
                         modifier = Modifier
                             .padding(bottom = 16.dp)
                             .size(coverSize)
-                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(24.dp, RoundedCornerShape(28.dp))
+                            .clip(RoundedCornerShape(28.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     )
                 }
@@ -152,10 +163,6 @@ internal fun NowPlayingScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        DownloadButton(download, onDownload, onRemoveDownload)
-                        IconButton(onClick = onAddToPlaylist) {
-                            Icon(Icons.PlaylistAdd, "Agregar a playlist")
-                        }
                         FavoriteButton(favorite, onToggleFavorite)
                     }
                     when (download?.status) {
@@ -172,12 +179,26 @@ internal fun NowPlayingScreen(
                     }
                     SeekBar(song.url, player, onSeek)
                     PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
-                    OutlinedButton(
-                        onClick = onOpenQueue,
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(vertical = 16.dp)
-                    ) { Text("Cola (${player.queue.size})") }
+                    Surface(
+                        Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainer
+                    ) {
+                        Row(
+                            Modifier.padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DownloadButton(download, onDownload, onRemoveDownload)
+                            IconButton(onClick = onAddToPlaylist) {
+                                Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                            }
+                            IconButton(onClick = onOpenEqualizer) {
+                                Icon(Icons.Equalizer, "Ecualizador")
+                            }
+                            TextButton(onClick = onOpenQueue) { Text("Cola (${player.queue.size})") }
+                        }
+                    }
                 }
             }
         }
@@ -240,7 +261,9 @@ private fun QueueRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (current) colors.surfaceContainerHigh else colors.surface)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (current) colors.primaryContainer else colors.surface)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,14 +275,14 @@ private fun QueueRow(
                 song.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (current) colors.primary else colors.onSurface
+                color = if (current) colors.onPrimaryContainer else colors.onSurface
             )
             Text(song.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
             if (current) {
                 Text(
                     if (playing) "Sonando" else "En pausa",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary
+                    color = colors.onPrimaryContainer
                 )
             }
         }

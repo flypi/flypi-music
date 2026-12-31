@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -48,7 +47,7 @@ internal fun EqualizerScreen(
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState())) {
             ScreenHeader("Ecualizador", Icons.Back, "Volver", onClose)
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     capabilities == null -> Text("Preparando el audio…")
                     capabilities.bandsHz.isEmpty() && !capabilities.bassSupported ->
@@ -75,7 +74,7 @@ private fun Controls(settings: EqSettings, caps: EqCapabilities, actions: Equali
         )
     }
 
-    if (caps.bandsHz.isNotEmpty()) {
+    if (caps.bandsHz.isNotEmpty()) SectionCard("Bandas") {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -109,12 +108,8 @@ private fun Controls(settings: EqSettings, caps: EqCapabilities, actions: Equali
         Text("Este dispositivo no permite ajustar bandas.")
     }
 
-    HorizontalDivider()
-    if (caps.bassSupported) {
-        Row {
-            Text("Refuerzo de graves", Modifier.weight(1f))
-            Text("${settings.bass / 10} %")
-        }
+    if (caps.bassSupported) SectionCard("Refuerzo de graves") {
+        Text("${settings.bass / 10} %")
         Slider(
             value = settings.bass.toFloat(),
             onValueChange = { actions.setBass(it.toInt()) },

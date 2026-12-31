@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -60,26 +59,23 @@ internal fun SettingsScreen(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NotificationSection()
-                HorizontalDivider()
-
-                Text("Sonido", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = onOpenEqualizer) { Text("Ecualizador y graves") }
-                HorizontalDivider()
-
-                Text("Historial", style = MaterialTheme.typography.titleMedium)
-                Text("Canciones guardadas: $historyCount")
-                Button(
-                    onClick = { confirm = Confirm.HISTORY },
-                    enabled = historyCount > 0
-                ) { Text("Borrar historial") }
-                HorizontalDivider()
-
-                Text("Caché de audio", style = MaterialTheme.typography.titleMedium)
-                Text("Guarda hasta 512 MB para no volver a descargar lo que ya escuchaste.")
-                Button(onClick = { confirm = Confirm.CACHE }) { Text("Vaciar caché") }
-                cacheMessage?.let {
-                    Text(it, color = MaterialTheme.colorScheme.primary)
+                SectionCard("Notificaciones") { NotificationSection() }
+                SectionCard("Sonido") {
+                    Button(onClick = onOpenEqualizer) { Text("Ecualizador y graves") }
+                }
+                SectionCard("Historial") {
+                    Text("Canciones guardadas: $historyCount")
+                    Button(
+                        onClick = { confirm = Confirm.HISTORY },
+                        enabled = historyCount > 0
+                    ) { Text("Borrar historial") }
+                }
+                SectionCard("Caché de audio") {
+                    Text("Guarda hasta 512 MB para no volver a descargar lo que ya escuchaste.")
+                    Button(onClick = { confirm = Confirm.CACHE }) { Text("Vaciar caché") }
+                    cacheMessage?.let {
+                        Text(it, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
 
                 Wordmark(
@@ -121,7 +117,6 @@ internal fun SettingsScreen(
 
 @Composable
 private fun NotificationSection() {
-    Text("Notificaciones", style = MaterialTheme.typography.titleMedium)
     // Antes de Android 13 no existe el permiso
     if (Build.VERSION.SDK_INT < 33) {
         Text("Tu versión de Android no necesita un permiso.")
