@@ -7,7 +7,6 @@ import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLaf
 import com.formdev.flatlaf.FlatLightLaf
 import java.awt.BorderLayout
-import java.awt.Canvas
 import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
@@ -33,7 +32,6 @@ import kotlinx.coroutines.swing.Swing
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
-import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
 
 private val LIME = Color(0xC6F24E)
 private val INK = Color(0x101114)
@@ -447,11 +445,7 @@ class Window(
             if (!volume.valueIsAdjusting) library.save()
         }
         val right = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 16))
-        val videoButton = JButton("Video")
-        videoButton.toolTipText = "Ver video musical sin detener la música"
-        videoButton.addActionListener { queue.getOrNull(index)?.let(::openVideo) }
         right.add(favoriteButton)
-        right.add(videoButton)
         right.add(volume)
         artist.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
         artist.toolTipText = "Abrir página del artista"
@@ -517,64 +511,6 @@ class Window(
         }
     }
 
-    private fun openVideo(song: Song) {
-        val mediaFactory = factory ?: run {
-            JOptionPane.showMessageDialog(this, "El reproductor de video no está disponible.")
-            return
-        }
-        val dialog = JDialog(this, "Video musical · ${song.title}", false)
-        val canvas = Canvas()
-        canvas.background = Color.BLACK
-        canvas.preferredSize = Dimension(960, 540)
-        val message = plain(JLabel("Cargando video musical…"))
-        val player: EmbeddedMediaPlayer = try {
-            mediaFactory.mediaPlayers().newEmbeddedMediaPlayer().also { videoPlayer ->
-                videoPlayer.videoSurface().set(mediaFactory.videoSurfaces().newVideoSurface(canvas))
-            }
-        } catch (e: Exception) {
-            JOptionPane.showMessageDialog(this, "No se pudo iniciar el video: ${e.message}")
-            dialog.dispose()
-            return
-        }
-        val content = JPanel(BorderLayout(0, 8)).apply {
-            border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
-            add(canvas, BorderLayout.CENTER)
-            add(message, BorderLayout.SOUTH)
-        }
-        dialog.contentPane = content
-        dialog.defaultCloseOperation = JDialog.DISPOSE_ON_CLOSE
-        dialog.addWindowListener(object : WindowAdapter() {
-            override fun windowClosed(e: java.awt.event.WindowEvent?) {
-                player.controls().stop()
-                player.release()
-            }
-        })
-        dialog.pack()
-        dialog.setLocationRelativeTo(this)
-        dialog.isVisible = true
-        scope.launch {
-            try {
-                val video = extractor.resolveVideo(song)
-                ui {
-                    if (dialog.isDisplayable) {
-                        message.text = "${song.title} · ${song.artist}"
-                        val started = player.media().play(
-                            video.url,
-                            ":http-user-agent=${video.userAgent}",
-                            ":http-reconnect",
-                            ":no-audio"
-                        )
-                        if (!started) message.text = "VLC no pudo iniciar este video."
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ui { if (dialog.isDisplayable) message.text = "No se pudo cargar el video: ${e.message}" }
-            }
-        }
-    }
-
     private fun configureDiscord() {
         val id = JOptionPane.showInputDialog(
             this,
@@ -609,7 +545,6 @@ class Window(
             }
             is Song -> {
                 item("Ver página del artista") { openArtist(value) }
-                item("Ver video musical") { openVideo(value) }
                 item(if (library.isFavorite(value)) "Quitar de favoritos" else "Agregar a favoritos") {
                     library.toggleFavorite(value); refresh()
                 }
