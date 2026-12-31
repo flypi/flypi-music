@@ -95,7 +95,7 @@ private class RpcConnection private constructor(
         writeFrame(OP_HANDSHAKE, JSONObject().put("v", 1).put("client_id", applicationId).toString())
         repeat(8) {
             val (opcode, payload) = readFrame()
-            if (opcode == OP_PING) writeFrame(OP_PONG, payload)
+            if (opcode == OP_PING) writeFrame(OP_PONG, payload.toString())
             if (payload.optString("evt") == "READY") return
             if (payload.optString("evt") == "ERROR") {
                 throw IOException(payload.optString("message", "Discord rechazó la conexión"))
@@ -126,7 +126,7 @@ private class RpcConnection private constructor(
         repeat(8) {
             val (opcode, payload) = readFrame()
             if (opcode == OP_PING) {
-                writeFrame(OP_PONG, payload)
+                writeFrame(OP_PONG, payload.toString())
             } else if (payload.optString("nonce") == nonce) {
                 if (payload.optString("evt") == "ERROR") {
                     throw IOException(payload.optString("message", "Discord rechazó el estado"))

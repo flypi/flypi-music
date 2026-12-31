@@ -33,6 +33,7 @@ import kotlinx.coroutines.swing.Swing
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
 
 private val LIME = Color(0xC6F24E)
 private val INK = Color(0x101114)
@@ -526,8 +527,8 @@ class Window(
         canvas.background = Color.BLACK
         canvas.preferredSize = Dimension(960, 540)
         val message = plain(JLabel("Cargando video musical…"))
-        val player = try {
-            mediaFactory.mediaPlayers().newMediaPlayer().also { videoPlayer ->
+        val player: EmbeddedMediaPlayer = try {
+            mediaFactory.mediaPlayers().newEmbeddedMediaPlayer().also { videoPlayer ->
                 videoPlayer.videoSurface().set(mediaFactory.videoSurfaces().newVideoSurface(canvas))
             }
         } catch (e: Exception) {
