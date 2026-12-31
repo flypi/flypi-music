@@ -33,5 +33,10 @@ jobs:
           cp apk/app-debug.apk "dist/flypi-music-$TAG.apk"
           (cd pc && zip -qr "../dist/flypi-music-pc-windows-$TAG.zip" .)
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          gh release create "$TAG" dist/* --verify-tag --title "Flypi Music $TAG" --generate-notes \
-            --notes "APK de prueba (debug): si Android rechaza la actualización, hay que desinstalar la versión anterior y se pierden los datos. PC: descomprimir y abrir \"Flypi Music.bat\"."
+          NOTES='APK de prueba (debug): si Android rechaza la actualización, hay que desinstalar la versión anterior y se pierden los datos. PC: descomprimir y abrir "Flypi Music.bat".'
+          # Si la release se creó desde la web, solo se le agregan los archivos
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "Flypi Music $TAG" --notes "$NOTES"
+          fi

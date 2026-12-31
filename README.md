@@ -78,4 +78,4 @@ app/src/main/java/com/example/musica/
 
 ## 🚀 Publicar una versión
 
-Subí un tag que empiece con `v` (por ejemplo `v0.2`). GitHub Actions compila las dos apps y crea la release con los archivos. Antes, actualizá `versionName` y `versionCode` en `app/build.gradle.kts`.
+En **Releases → Draft a new release**, creá un tag que empiece con `v` (por ejemplo `v0.2`) y publicá. GitHub Actions compila las dos apps y le agrega los archivos a la release. Antes, actualizá `versionName` y `versionCode` en `app/build.gradle.kts`.
