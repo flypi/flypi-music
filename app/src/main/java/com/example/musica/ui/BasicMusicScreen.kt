@@ -1,5 +1,8 @@
 package com.example.musica.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.size
@@ -205,6 +208,8 @@ fun BasicMusicScreen(
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         placeholder = { Text("Canción o artista") },
+                        leadingIcon = { Icon(Icons.Search, contentDescription = null) },
+                        shape = RoundedCornerShape(28.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submit() })
                     )
@@ -274,10 +279,23 @@ fun BasicMusicScreen(
                     }
                     if (empty) {
                         item {
-                            Text(
-                                if (open != null) "Esta playlist está vacía" else tab.emptyText,
-                                Modifier.padding(16.dp)
-                            )
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 64.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Icon(
+                                    tab.icon(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    if (open != null) "Esta playlist está vacía" else tab.emptyText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                     if (open != null && reordering) {
@@ -688,7 +706,15 @@ private fun SongRow(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
