@@ -31,7 +31,7 @@ jobs:
           curl -fsSL -o vlc.zip https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip
           curl -fsSL -o vlc.sha https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip.sha256
           echo "$(cut -d' ' -f1 vlc.sha) *vlc.zip" | sha256sum -c -
-          unzip -q vlc.zip
+          7z x -y vlc.zip > /dev/null
           mkdir "$dir/vlc"
           cp -r vlc-3.0.21/libvlc.dll vlc-3.0.21/libvlccore.dll vlc-3.0.21/plugins vlc-3.0.21/COPYING.txt "$dir/vlc/"
           cp "desktop/Flypi Music.bat" "$dir/"
