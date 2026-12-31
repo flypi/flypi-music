@@ -1,0 +1,262 @@
+package com.example.musica.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import coil.compose.AsyncImage
+import com.example.musica.data.Download
+import com.example.musica.data.DownloadStatus
+import com.example.musica.data.extractor.Song
+import com.example.musica.player.PlayerState
+
+/** Reproductor a pantalla completa. */
+@Composable
+internal fun NowPlayingScreen(
+    song: Song,
+    player: PlayerState,
+    favorite: Boolean,
+    onClose: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    download: Download?,
+    onDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
+    lyrics: LyricsState,
+    onLoadLyrics: (Song) -> Unit,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit
+) {
+    BackHandler(onBack = onClose)
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    // Vuelve a buscar si cambia la canción con la letra abierta
+    LaunchedEffect(showLyrics, song.url) {
+        if (showLyrics) onLoadLyrics(song)
+    }
+    Surface(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.systemBarsPadding()) {
+            // Acotada también por el alto para que entre en horizontal
+            val coverSize = min(maxWidth - 48.dp, maxHeight * 0.45f)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ScreenHeader("Reproduciendo", Icons.Collapse, "Cerrar reproductor", onClose) {
+                    IconButton(onClick = onOpenEqualizer) {
+                        Icon(Icons.Equalizer, "Ecualizador")
+                    }
+                    IconButton(onClick = onOpenQueue) { Icon(Icons.Queue, "Ver cola") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showLyrics,
+                        onClick = { showLyrics = false },
+                        label = { Text("Portada") }
+                    )
+                    FilterChip(
+                        selected = showLyrics,
+                        onClick = { showLyrics = true },
+                        label = { Text("Letra") }
+                    )
+                }
+                if (showLyrics) {
+                    LyricsPanel(
+                        state = lyrics,
+                        songUrl = song.url,
+                        positionMs = player.positionMs,
+                        onRetry = { onLoadLyrics(song) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = 16.dp)
+                            .height(coverSize)
+                    )
+                } else {
+                    AsyncImage(
+                        model = largeCoverUrl(song.thumbnailUrl),
+                        contentDescription = "Portada",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .padding(bottom = 16.dp)
+                            .size(coverSize)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                }
+                Column(Modifier.padding(horizontal = 24.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                song.title,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Text(
+                                song.artist,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DownloadButton(download, onDownload, onRemoveDownload)
+                        IconButton(onClick = onAddToPlaylist) {
+                            Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                        }
+                        FavoriteButton(favorite, onToggleFavorite)
+                    }
+                    when (download?.status) {
+                        DownloadStatus.DONE -> "Descargada: disponible sin conexión"
+                        DownloadStatus.DOWNLOADING -> "Descargando…" +
+                            download?.progress?.let { " ${(it * 100).toInt()} %" }.orEmpty()
+                        DownloadStatus.ERROR -> download?.error ?: "Falló la descarga"
+                        null -> null
+                    }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                    player.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                    SeekBar(song.url, player, onSeek)
+                    PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
+                    OutlinedButton(
+                        onClick = onOpenQueue,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(vertical = 16.dp)
+                    ) { Text("Cola (${player.queue.size})") }
+                }
+            }
+        }
+    }
+}
+
+/** Cola actual, en el orden en que va a sonar. */
+@Composable
+internal fun QueueScreen(
+    player: PlayerState,
+    onClose: () -> Unit,
+    onSkipTo: (Int, String) -> Unit,
+    onRemove: (Int, String) -> Unit
+) {
+    BackHandler(onBack = onClose)
+    // Se abre posicionada en la canción actual
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = player.playOrder.indexOf(player.currentIndex).coerceAtLeast(0)
+    )
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.systemBarsPadding()) {
+            ScreenHeader("Cola (${player.queue.size})", Icons.Back, "Volver", onClose)
+            if (player.shuffle) {
+                Text(
+                    "Aleatorio activado: este es el orden en que van a sonar",
+                    Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            LazyColumn(Modifier.weight(1f), state = listState) {
+                // La clave lleva el índice porque una canción puede estar repetida
+                itemsIndexed(
+                    player.playOrder,
+                    key = { _, index -> "$index ${player.queue.getOrNull(index)?.url}" }
+                ) { _, index ->
+                    val song = player.queue.getOrNull(index) ?: return@itemsIndexed
+                    QueueRow(
+                        song = song,
+                        current = index == player.currentIndex,
+                        playing = player.playWhenReady && player.error == null,
+                        onClick = { onSkipTo(index, song.url) },
+                        onRemove = { onRemove(index, song.url) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(
+    song: Song,
+    current: Boolean,
+    playing: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (current) colors.surfaceContainerHigh else colors.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Cover(song.thumbnailUrl, 48.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (current) colors.primary else colors.onSurface
+            )
+            Text(song.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+            if (current) {
+                Text(
+                    if (playing) "Sonando" else "En pausa",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary
+                )
+            }
+        }
+        Text(formatTime(song.durationSeconds * 1000), style = MaterialTheme.typography.bodySmall)
+        IconButton(onClick = onRemove) { Icon(Icons.Remove, "Quitar de la cola") }
+    }
+}
+
+/** Pide a Google una portada más grande; las demás URLs quedan igual. */
+private fun largeCoverUrl(url: String?): String? =
+    url?.replace(Regex("=w\\d+-h\\d+"), "=w720-h720")

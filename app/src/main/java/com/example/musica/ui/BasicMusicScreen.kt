@@ -1,0 +1,768 @@
+package com.example.musica.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.musica.data.Download
+import com.example.musica.data.DownloadStatus
+import com.example.musica.data.Playlist
+import com.example.musica.data.equalizer.EqCapabilities
+import com.example.musica.data.equalizer.EqSettings
+import com.example.musica.data.extractor.Song
+import com.example.musica.player.PlayerState
+import com.example.musica.ui.theme.ThemeMode
+
+data class MusicUiState(
+    val results: List<Song> = emptyList(),
+    val currentSong: Song? = null,
+    val isSearching: Boolean = false,
+    val error: String? = null
+)
+
+private enum class Overlay { NONE, PLAYER, QUEUE, SETTINGS }
+
+private enum class Tab(val label: String, val emptyText: String) {
+    SEARCH("Buscar", ""),
+    FAVORITES("Favoritos", "Todavía no tenés favoritos"),
+    HISTORY("Historial", "Todavía no escuchaste nada"),
+    PLAYLISTS("Playlists", "Todavía no tenés playlists"),
+    DOWNLOADS("Descargas", "Todavía no descargaste nada")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BasicMusicScreen(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    state: MusicUiState,
+    player: PlayerState,
+    favorites: List<Song>,
+    history: List<Song>,
+    playlists: List<Playlist>,
+    onCreatePlaylist: (String, Song?) -> Unit,
+    onDeletePlaylist: (String) -> Unit,
+    onAddToPlaylist: (String, Song) -> Unit,
+    onRemoveFromPlaylist: (String, String) -> Unit,
+    onRenamePlaylist: (String, String) -> Unit,
+    onMoveInPlaylist: (String, Int, Int) -> Unit,
+    onSearch: (String) -> Unit,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onToggleFavorite: (Song) -> Unit,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onSkipTo: (Int, String) -> Unit,
+    onRemoveFromQueue: (Int, String) -> Unit,
+    cacheMessage: String?,
+    onClearHistory: () -> Unit,
+    onClearCache: () -> Unit,
+    onDismissCacheMessage: () -> Unit,
+    downloads: Map<String, Download>,
+    onDownload: (Song) -> Unit,
+    onRemoveDownload: (String) -> Unit,
+    lyrics: LyricsState,
+    onLoadLyrics: (Song) -> Unit,
+    equalizer: EqSettings,
+    equalizerCapabilities: EqCapabilities?,
+    equalizerActions: EqualizerActions
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(Tab.SEARCH) }
+    val focus = LocalFocusManager.current
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var songToAdd by remember { mutableStateOf<Song?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var toDelete by remember { mutableStateOf<Playlist?>(null) }
+    var downloadToDelete by remember { mutableStateOf<Song?>(null) }
+    // Borrar un archivo descargado pide confirmación; cancelar o descartar un error, no
+    val removeDownload: (Song) -> Unit = { song ->
+        if (downloads[song.url]?.status == DownloadStatus.DONE) downloadToDelete = song
+        else onRemoveDownload(song.url)
+    }
+    val open = playlists.firstOrNull { it.id == openId }.takeIf { tab == Tab.PLAYLISTS }
+    var reorderingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var toRename by remember { mutableStateOf<Playlist?>(null) }
+    val reordering = open != null && reorderingId == open.id
+    // Atrás sale primero del modo reordenar y después de la playlist
+    BackHandler(enabled = open != null) {
+        if (reordering) reorderingId = null else openId = null
+    }
+    var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
+    // Se dibuja encima de Ajustes o del reproductor y, al cerrarlo, se vuelve ahí
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    val covered = showEqualizer || overlay == Overlay.SETTINGS ||
+        (overlay != Overlay.NONE && state.currentSong != null)
+    RequestNotificationPermissionOnFirstPlay(player.playWhenReady)
+    val songs = when (tab) {
+        Tab.PLAYLISTS -> open?.songs.orEmpty()
+        Tab.SEARCH -> state.results
+        Tab.FAVORITES -> favorites
+        Tab.HISTORY -> history
+        // Lo más nuevo primero
+        Tab.DOWNLOADS -> downloads.values.map { it.song }.asReversed()
+    }
+    val favoriteUrls = remember(favorites) { favorites.mapTo(HashSet()) { it.url } }
+    val submit = {
+        focus.clearFocus()
+        onSearch(query)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Surface(
+            Modifier
+                .fillMaxSize()
+                // Mientras hay una pantalla encima, TalkBack no debe leer la de abajo
+                .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+        ) {
+            Column(Modifier.systemBarsPadding().imePadding()) {
+                Row(
+                    Modifier.padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) { Wordmark(Modifier.height(32.dp)) }
+                    IconButton(onClick = {
+                        focus.clearFocus()
+                        overlay = Overlay.SETTINGS
+                    }) { Icon(Icons.Settings, "Ajustes") }
+                    ThemeMenu(themeMode, onThemeModeChange)
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Tab.entries.forEach {
+                        FilterChip(
+                            selected = tab == it,
+                            onClick = {
+                                focus.clearFocus()
+                                tab = it
+                            },
+                            label = { Text(it.label) }
+                        )
+                    }
+                }
+
+                if (tab == Tab.SEARCH) Row(
+                    Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("Canción o artista") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit() })
+                    )
+                    Button(onClick = { submit() }) { Text("Buscar") }
+                }
+
+                if (tab == Tab.SEARCH && state.isSearching) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+                (player.error ?: state.error.takeIf { tab == Tab.SEARCH })?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (tab == Tab.PLAYLISTS) {
+                    if (open == null) {
+                        Button(onClick = { creating = true }, Modifier.padding(horizontal = 12.dp)) {
+                            Text("Nueva playlist")
+                        }
+                    } else {
+                        PlaylistHeader(
+                            playlist = open,
+                            reordering = reordering,
+                            onBack = {
+                                reorderingId = null
+                                openId = null
+                            },
+                            onRename = { toRename = open },
+                            onToggleReorder = {
+                                reorderingId = if (reordering) null else open.id
+                            },
+                            onPlay = { onSongClick(open.songs, 0) }
+                        )
+                    }
+                }
+
+                if (tab == Tab.DOWNLOADS && songs.isNotEmpty()) {
+                    val done = downloads.values.filter { it.status == DownloadStatus.DONE }
+                    Text(
+                        "Disponibles sin conexión: ${done.size} · " +
+                            formatSize(done.sumOf { it.bytes }),
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                LazyColumn(Modifier.weight(1f)) {
+                    if (tab == Tab.PLAYLISTS && open == null) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            PlaylistRow(
+                                playlist = playlist,
+                                onClick = {
+                                    reorderingId = null
+                                    openId = playlist.id
+                                },
+                                onDelete = { toDelete = playlist }
+                            )
+                        }
+                    }
+                    val empty = when {
+                        tab == Tab.SEARCH -> false
+                        tab != Tab.PLAYLISTS -> songs.isEmpty()
+                        open != null -> songs.isEmpty()
+                        else -> playlists.isEmpty()
+                    }
+                    if (empty) {
+                        item {
+                            Text(
+                                if (open != null) "Esta playlist está vacía" else tab.emptyText,
+                                Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                    if (open != null && reordering) {
+                        itemsIndexed(songs) { index, song ->
+                            ReorderRow(
+                                song = song,
+                                canMoveUp = index > 0,
+                                canMoveDown = index < songs.lastIndex,
+                                onMoveUp = { onMoveInPlaylist(open.id, index, index - 1) },
+                                onMoveDown = { onMoveInPlaylist(open.id, index, index + 1) },
+                                onRemove = { onRemoveFromPlaylist(open.id, song.url) }
+                            )
+                        }
+                    } else {
+                        itemsIndexed(songs) { index, song ->
+                            val download = downloads[song.url]
+                            SongRow(
+                                song = song,
+                                download = download,
+                                onDownload = { onDownload(song) },
+                                onRemoveDownload = { removeDownload(song) },
+                                selected = song.url == state.currentSong?.url,
+                                favorite = song.url in favoriteUrls,
+                                onToggleFavorite = { onToggleFavorite(song) },
+                                action = {
+                                    if (tab == Tab.DOWNLOADS && download?.status == DownloadStatus.ERROR) {
+                                        IconButton(onClick = { onRemoveDownload(song.url) }) {
+                                            Icon(Icons.Delete, "Quitar de descargas")
+                                        }
+                                    } else if (open == null) {
+                                        IconButton(onClick = { songToAdd = song }) {
+                                            Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                                        }
+                                    } else {
+                                        IconButton(onClick = { onRemoveFromPlaylist(open.id, song.url) }) {
+                                            Icon(Icons.Remove, "Quitar de la playlist")
+                                        }
+                                    }
+                                }
+                            ) {
+                                focus.clearFocus()
+                                if (tab != Tab.DOWNLOADS) onSongClick(songs, index)
+                                else {
+                                    // La cola sin conexión solo lleva lo que ya está en el teléfono
+                                    val offline = songs.filter {
+                                        downloads[it.url]?.status == DownloadStatus.DONE
+                                    }
+                                    val start = offline.indexOf(song)
+                                    if (start >= 0) onSongClick(offline, start)
+                                    else onSongClick(listOf(song), 0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                state.currentSong?.let {
+                    MiniPlayer(
+                        song = it,
+                        player = player,
+                        favorite = it.url in favoriteUrls,
+                        onToggleFavorite = { onToggleFavorite(it) },
+                        onAddToPlaylist = { songToAdd = it },
+                        onPlayPause = onPlayPause,
+                        onSeek = onSeek,
+                        onPrevious = onPrevious,
+                        onNext = onNext,
+                        onShuffle = onShuffle,
+                        onRepeat = onRepeat,
+                        onOpen = {
+                            focus.clearFocus()
+                            overlay = Overlay.PLAYER
+                        }
+                    )
+                }
+            }
+        }
+
+        val current = state.currentSong
+        if (current != null && overlay == Overlay.PLAYER) {
+            NowPlayingScreen(
+                song = current,
+                player = player,
+                favorite = current.url in favoriteUrls,
+                onClose = { overlay = Overlay.NONE },
+                onOpenQueue = { overlay = Overlay.QUEUE },
+                onOpenEqualizer = { showEqualizer = true },
+                onToggleFavorite = { onToggleFavorite(current) },
+                onAddToPlaylist = { songToAdd = current },
+                download = downloads[current.url],
+                onDownload = { onDownload(current) },
+                onRemoveDownload = { removeDownload(current) },
+            lyrics = lyrics,
+            onLoadLyrics = onLoadLyrics,
+                onPlayPause = onPlayPause,
+                onSeek = onSeek,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat
+            )
+        }
+        if (current != null && overlay == Overlay.QUEUE) {
+            QueueScreen(
+                player = player,
+                onClose = { overlay = Overlay.PLAYER },
+                onSkipTo = onSkipTo,
+                onRemove = { index, url ->
+                    if (player.queue.size <= 1) overlay = Overlay.NONE
+                    onRemoveFromQueue(index, url)
+                }
+            )
+        }
+        if (overlay == Overlay.SETTINGS) {
+            SettingsScreen(
+                onOpenEqualizer = { showEqualizer = true },
+                historyCount = history.size,
+                cacheMessage = cacheMessage,
+                onClearHistory = onClearHistory,
+                onClearCache = onClearCache,
+                onClose = {
+                    overlay = Overlay.NONE
+                    onDismissCacheMessage()
+                }
+            )
+        }
+        if (showEqualizer) {
+            EqualizerScreen(
+                settings = equalizer,
+                capabilities = equalizerCapabilities,
+                actions = equalizerActions,
+                onClose = { showEqualizer = false }
+            )
+        }
+    }
+
+    songToAdd?.let { song ->
+        AddToPlaylistDialog(
+            song = song,
+            playlists = playlists,
+            onPick = {
+                onAddToPlaylist(it, song)
+                songToAdd = null
+            },
+            onCreate = {
+                onCreatePlaylist(it, song)
+                songToAdd = null
+            },
+            onDismiss = { songToAdd = null }
+        )
+    }
+
+    if (creating) {
+        PlaylistNameDialog(
+            title = "Nueva playlist",
+            confirmLabel = "Crear",
+            initialName = "",
+            onConfirm = {
+                onCreatePlaylist(it, null)
+                creating = false
+            },
+            onDismiss = { creating = false }
+        )
+    }
+
+    downloadToDelete?.let { song ->
+        AlertDialog(
+            onDismissRequest = { downloadToDelete = null },
+            title = { Text("¿Borrar la descarga?") },
+            text = { Text("\"${song.title}\" va a necesitar conexión para sonar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveDownload(song.url)
+                    downloadToDelete = null
+                }) { Text("Borrar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { downloadToDelete = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    toRename?.let { playlist ->
+        PlaylistNameDialog(
+            title = "Renombrar playlist",
+            confirmLabel = "Guardar",
+            initialName = playlist.name,
+            onConfirm = {
+                onRenamePlaylist(playlist.id, it)
+                toRename = null
+            },
+            onDismiss = { toRename = null }
+        )
+    }
+
+    toDelete?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("¿Borrar \"${playlist.name}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePlaylist(playlist.id)
+                    toDelete = null
+                }) { Text("Borrar") }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancelar") } }
+        )
+    }
+}
+
+@Composable
+private fun ThemeMenu(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) { Icon(Icons.Theme, "Cambiar tema") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ThemeMode.entries.forEach {
+                DropdownMenuItem(
+                    text = { Text(if (it == mode) "${it.label} ✓" else it.label) },
+                    onClick = {
+                        onChange(it)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRow(playlist: Playlist, onClick: () -> Unit, onDelete: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Cover(playlist.songs.firstOrNull()?.thumbnailUrl, 56.dp)
+        Column(Modifier.weight(1f)) {
+            Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Canciones: ${playlist.songs.size}",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        IconButton(onClick = onDelete) { Icon(Icons.Delete, "Borrar playlist") }
+    }
+}
+
+@Composable
+private fun PlaylistHeader(
+    playlist: Playlist,
+    reordering: Boolean,
+    onBack: () -> Unit,
+    onRename: () -> Unit,
+    onToggleReorder: () -> Unit,
+    onPlay: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Back, "Volver") }
+            Text(
+                playlist.name,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium
+            )
+            IconButton(onClick = onRename) { Icon(Icons.Edit, "Renombrar playlist") }
+        }
+        Row(
+            Modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = onPlay, enabled = playlist.songs.isNotEmpty()) {
+                Text("Reproducir")
+            }
+            OutlinedButton(
+                onClick = onToggleReorder,
+                enabled = reordering || playlist.songs.size > 1
+            ) { Text(if (reordering) "Listo" else "Reordenar") }
+        }
+    }
+}
+
+@Composable
+private fun ReorderRow(
+    song: Song,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                song.artist,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+            Icon(Icons.Up, "Subir ${song.title}")
+        }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+            Icon(Icons.Down, "Bajar ${song.title}")
+        }
+        IconButton(onClick = onRemove) { Icon(Icons.Remove, "Quitar de la playlist") }
+    }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    song: Song,
+    playlists: List<Playlist>,
+    onPick: (String) -> Unit,
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Agregar a playlist") },
+        text = {
+            Column {
+                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                    items(playlists, key = { it.id }) { playlist ->
+                        val added = playlist.songs.any { it.url == song.url }
+                        TextButton(
+                            onClick = { onPick(playlist.id) },
+                            enabled = !added,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (added) "${playlist.name} (ya está)" else playlist.name)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("Nueva playlist") }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
+                Text("Crear y agregar")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun PlaylistNameDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text("Nombre") }
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun SongRow(
+    song: Song,
+    download: Download?,
+    onDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
+    selected: Boolean,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    action: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Cover(song.thumbnailUrl, 56.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface
+            )
+            val failed = download?.status == DownloadStatus.ERROR
+            Text(
+                if (failed) download?.error ?: "Falló la descarga"
+                else "${formatTime(song.durationSeconds * 1000)} · ${song.artist}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (failed) MaterialTheme.colorScheme.error else Color.Unspecified
+            )
+        }
+        Row {
+            DownloadButton(download, onDownload, onRemoveDownload)
+            action()
+            FavoriteButton(favorite, onToggleFavorite)
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    song: Song,
+    player: PlayerState,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val inactive = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(tonalElevation = 3.dp, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
+        Column(
+            Modifier
+                .clickable(onClickLabel = "Abrir reproductor", onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Cover(song.thumbnailUrl, 56.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        song.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        song.artist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = inactive
+                    )
+                }
+                Row {
+                    IconButton(onClick = onAddToPlaylist) {
+                        Icon(Icons.PlaylistAdd, "Agregar a playlist")
+                    }
+                    FavoriteButton(favorite, onToggleFavorite)
+                }
+            }
+            SeekBar(song.url, player, onSeek)
+            PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
+        }
+    }
+}
