@@ -121,6 +121,7 @@ fun BasicMusicScreen(
     history: List<Song>,
     listeningStats: List<ListeningStat>,
     artistPage: ArtistPageState,
+    shelves: List<com.example.musica.data.Shelf>,
     videoPage: VideoPageState?,
     playlists: List<Playlist>,
     onCreatePlaylist: (String, Song?) -> Unit,
@@ -187,7 +188,8 @@ fun BasicMusicScreen(
     var artistReturnOverlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
     var videoReturnOverlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
     val showArtist: (Song) -> Unit = {
-        artistReturnOverlay = overlay
+        // De un artista a otro, "atrás" sigue volviendo a la pantalla original
+        if (overlay != Overlay.ARTIST) artistReturnOverlay = overlay
         onOpenArtist(it)
         overlay = Overlay.ARTIST
     }
@@ -345,6 +347,29 @@ fun BasicMusicScreen(
 
                 LazyColumn(Modifier.weight(1f)) {
                     if (tab == Tab.HOME) {
+                        val artists = (history + favorites).filter { it.artist.isNotBlank() }
+                            .distinctBy { it.artist }.take(10)
+                        if (artists.isNotEmpty()) {
+                            item { HomeSectionHeader("Tus artistas", null) {} }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(artists, key = { it.artist }) { ArtistCircle(it) { showArtist(it) } }
+                                }
+                            }
+                        }
+                        if (shelves.isEmpty()) {
+                            item { Text("Buscando recomendaciones…", Modifier.padding(16.dp)) }
+                        }
+                        shelves.forEach { shelf ->
+                            item { HomeSectionHeader(shelf.title, "Reproducir") { onSongClick(shelf.songs, 0) } }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    itemsIndexed(shelf.songs, key = { _, song -> song.url }) { index, song ->
+                                        HomeSongCard(song) { onSongClick(shelf.songs, index) }
+                                    }
+                                }
+                            }
+                        }
                         item {
                             HomeSectionHeader(
                                 title = "Escuchado recientemente",
@@ -644,6 +669,8 @@ fun BasicMusicScreen(
         if (overlay == Overlay.ARTIST) {
             ArtistPageScreen(
                 state = artistPage,
+                favorites = favorites,
+                onOpenArtist = showArtist,
                 onClose = { overlay = artistReturnOverlay },
                 onPlaySong = onSongClick,
                 onOpenVideo = showVideo

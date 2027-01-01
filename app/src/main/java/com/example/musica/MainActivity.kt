@@ -16,6 +16,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.musica.data.DownloadStore
 import com.example.musica.data.LibraryStore
+import com.example.musica.data.Shelf
+import com.example.musica.data.recommend
+import com.example.musica.data.topArtists
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.example.musica.data.equalizer.EqualizerStore
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.NewPipeMusicExtractor
@@ -87,6 +92,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         ui.copy(currentSong = state.queue.getOrNull(state.currentIndex))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MusicUiState())
 
+    private val _shelves = MutableStateFlow<List<Shelf>>(emptyList())
+    val shelves = _shelves.asStateFlow()
+
+    init {
+        // Solo se vuelve a buscar cuando cambian los artistas preferidos
+        viewModelScope.launch {
+            combine(library.listeningStats, library.favorites, library.history) { s, f, h ->
+                topArtists(s, f, h)
+            }.distinctUntilChanged().collectLatest { artists ->
+                val known = (library.history.value + library.favorites.value).mapTo(HashSet()) { it.url }
+                _shelves.value = recommend(extractor, artists, known)
+            }
+        }
+    }
+
     private var searchJob: Job? = null
     private var artistJob: Job? = null
     private var videoJob: Job? = null
@@ -100,7 +120,15 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         )
         artistJob = viewModelScope.launch {
             try {
-                _artistPage.value = _artistPage.value.copy(songs = extractor.search(song.artist), isLoading = false)
+                val found = extractor.search(song.artist)
+                // Separa las canciones del artista de las de otros parecidos
+                val (own, others) = found.partition { it.artist.contains(song.artist, ignoreCase = true) }
+                _artistPage.value = _artistPage.value.copy(
+                    songs = own.ifEmpty { found },
+                    related = if (own.isEmpty()) emptyList()
+                    else others.filter { it.artist.isNotBlank() }.distinctBy { it.artist }.take(8),
+                    isLoading = false
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -296,6 +324,7 @@ class MainActivity : ComponentActivity() {
                 val history by viewModel.history.collectAsStateWithLifecycle()
                 val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
                 val artistPage by viewModel.artistPage.collectAsStateWithLifecycle()
+                val shelves by viewModel.shelves.collectAsStateWithLifecycle()
                 val videoPage by viewModel.videoPage.collectAsStateWithLifecycle()
                 val playlists by viewModel.playlists.collectAsStateWithLifecycle()
                 val cacheMessage by viewModel.cacheMessage.collectAsStateWithLifecycle()
@@ -321,6 +350,7 @@ class MainActivity : ComponentActivity() {
                     history = history,
                     listeningStats = listeningStats,
                     artistPage = artistPage,
+                    shelves = shelves,
                     videoPage = videoPage,
                     playlists = playlists,
                     onCreatePlaylist = viewModel::createPlaylist,

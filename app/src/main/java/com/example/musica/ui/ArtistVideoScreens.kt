@@ -1,5 +1,18 @@
 package com.example.musica.ui
 
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.key
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
@@ -43,6 +56,7 @@ import com.example.musica.data.extractor.PlayableVideo
 import com.example.musica.data.extractor.Song
 
 data class ArtistPageState(
+    val related: List<Song> = emptyList(),
     val artist: String = "",
     val artworkUrl: String? = null,
     val songs: List<Song> = emptyList(),
@@ -60,69 +74,115 @@ data class VideoPageState(
 @Composable
 internal fun ArtistPageScreen(
     state: ArtistPageState,
+    favorites: List<Song>,
+    onOpenArtist: (Song) -> Unit,
     onClose: () -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
     onOpenVideo: (Song) -> Unit
 ) {
     BackHandler(onBack = onClose)
+    var expanded by remember(state.artist) { mutableStateOf(false) }
+    val saved = favorites.filter { it.artist.equals(state.artist, ignoreCase = true) }
+    val background = MaterialTheme.colorScheme.surface
     Surface(Modifier.fillMaxSize()) {
-        Column {
-            ScreenHeader(state.artist, Icons.Back, "Volver", onClose)
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                AsyncImage(
-                    model = state.artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(2.4f)
-                        .clip(MaterialTheme.shapes.large)
-                )
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(2.4f)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))
+        key(state.artist) {
+            LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(320.dp)) {
+                        AsyncImage(
+                            model = state.artworkUrl?.replace(Regex("=w\\d+-h\\d+"), "=w720-h720"),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent, background)
+                                )
                             )
                         )
-                )
-                Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                    Text(
-                        "PÁGINA DEL ARTISTA",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        state.artist,
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                }
-            }
-            Text(
-                "Más de ${state.artist}",
-                Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.titleLarge
-            )
-            when {
-                state.isLoading -> CircularProgressIndicator(Modifier.padding(24.dp))
-                state.error != null -> Text(
-                    state.error,
-                    Modifier.padding(20.dp),
-                    color = MaterialTheme.colorScheme.error
-                )
-                else -> LazyColumn(Modifier.weight(1f)) {
-                    if (state.songs.isEmpty()) {
-                        item { Text("No encontramos canciones.", Modifier.padding(20.dp)) }
-                    }
-                    itemsIndexed(state.songs, key = { index, song -> "$index:${song.url}" }) { index, song ->
-                        ArtistTrackRow(
-                            song = song,
-                            onClick = { onPlaySong(state.songs, index) },
-                            onOpenVideo = { onOpenVideo(song) }
+                        IconButton(onClick = onClose, Modifier.statusBarsPadding().padding(8.dp)) {
+                            Icon(Icons.Back, "Volver", tint = Color.White)
+                        }
+                        Text(
+                            state.artist,
+                            Modifier.align(Alignment.BottomStart).padding(16.dp),
+                            style = MaterialTheme.typography.displaySmall
                         )
+                    }
+                }
+                if (state.isLoading) item { CircularProgressIndicator(Modifier.padding(24.dp)) }
+                state.error?.let {
+                    item { Text(it, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error) }
+                }
+                if (state.songs.isNotEmpty()) {
+                    item {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(onClick = { onPlaySong(state.songs, 0) }) { Text("Reproducir") }
+                            OutlinedButton(onClick = { onPlaySong(state.songs.shuffled(), 0) }) {
+                                Text("Aleatorio")
+                            }
+                        }
+                    }
+                    item { ArtistTitle("Populares") }
+                    val shown = if (expanded) state.songs else state.songs.take(5)
+                    itemsIndexed(shown, key = { i, song -> "top$i:${song.url}" }) { i, song ->
+                        ArtistTrackRow(i + 1, song, { onPlaySong(state.songs, i) }, { onOpenVideo(song) })
+                    }
+                    if (state.songs.size > 5) item {
+                        TextButton(onClick = { expanded = !expanded }, Modifier.padding(horizontal = 8.dp)) {
+                            Text(if (expanded) "Ver menos" else "Ver más")
+                        }
+                    }
+                }
+                if (saved.isNotEmpty()) {
+                    item { ArtistTitle("Tus favoritas") }
+                    itemsIndexed(saved, key = { i, song -> "fav$i:${song.url}" }) { i, song ->
+                        ArtistTrackRow(i + 1, song, { onPlaySong(saved, i) }, { onOpenVideo(song) })
+                    }
+                }
+                if (state.related.isNotEmpty()) {
+                    item { ArtistTitle("También te puede gustar") }
+                    item {
+                        LazyRow {
+                            items(state.related, key = { it.artist }) { ArtistCircle(it) { onOpenArtist(it) } }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ArtistTitle(text: String) {
+    Text(text, Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp), style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+internal fun ArtistCircle(song: Song, onClick: () -> Unit) {
+    Column(
+        Modifier.width(112.dp).clickable(onClick = onClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AsyncImage(
+            model = song.thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(96.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        )
+        Text(
+            song.artist,
+            Modifier.padding(top = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall
+        )
     }
 }
 
@@ -203,26 +263,19 @@ internal fun VideoPlayerScreen(
 }
 
 @Composable
-private fun ArtistTrackRow(song: Song, onClick: () -> Unit, onOpenVideo: () -> Unit) {
+private fun ArtistTrackRow(number: Int, song: Song, onClick: () -> Unit, onOpenVideo: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Cover(song.thumbnailUrl, 52.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                song.artist,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Button(onClick = onOpenVideo) { Text("Video") }
+        Text("$number", Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Cover(song.thumbnailUrl, 48.dp)
+        Text(
+            song.title,
+            Modifier.weight(1f).padding(horizontal = 12.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        TextButton(onClick = onOpenVideo) { Text("Video") }
     }
 }

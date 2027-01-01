@@ -43,8 +43,8 @@ import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 
-private val LIME = Color(0xC6F24E)
-private val INK = Color(0x101114)
+private val LIME = Color(0x1ED760)
+private val INK = Color(0x121212)
 
 private var darkMode = true
 private fun frameColor() = if (darkMode) Color(0x090A0C) else Color(0xF1F2EC)
@@ -55,11 +55,11 @@ fun applyTheme(dark: Boolean) {
     val card = if (dark) "#121214" else "#FFFFFF"
     FlatLaf.setGlobalExtraDefaults(
         mapOf(
-            "@accentColor" to if (dark) "#C6F24E" else "#4A6400",
+            "@accentColor" to if (dark) "#1ED760" else "#1ED760",
             "@background" to card,
             "List.background" to card, "TabbedPane.background" to card,
             "List.selectionBackground" to if (dark) "#2A2B30" else "#E6E6DF",
-            "List.selectionForeground" to if (dark) "#FFFFFF" else "#101114",
+            "List.selectionForeground" to if (dark) "#FFFFFF" else "#121212",
             "List.selectionInactiveBackground" to if (dark) "#2A2B30" else "#E6E6DF",
             "Component.arc" to "999", "Button.arc" to "999", "TextComponent.arc" to "999",
             "Component.focusWidth" to "0", "ScrollPane.border" to "0,0,0,0",
