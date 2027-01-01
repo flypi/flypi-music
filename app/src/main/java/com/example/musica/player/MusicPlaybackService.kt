@@ -32,6 +32,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.example.musica.data.DownloadStore
 import com.example.musica.data.LibraryStore
+import com.example.musica.data.PlaybackPrefs
 import com.example.musica.data.equalizer.EqualizerStore
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.NewPipeMusicExtractor
@@ -67,6 +68,7 @@ class MusicPlaybackService : MediaSessionService() {
     private lateinit var resolver: StreamResolver
     private lateinit var downloads: DownloadStore
     private var effects: AudioEffectsController? = null
+    private var extras: PlaybackExtrasController? = null
     private lateinit var store: QueueStore
     private lateinit var databaseProvider: StandaloneDatabaseProvider
     private lateinit var cache: SimpleCache
@@ -124,6 +126,7 @@ class MusicPlaybackService : MediaSessionService() {
             }
         })
         attachEffects(player)
+        extras = PlaybackExtrasController(player, PlaybackPrefs(this), scope).also { it.start() }
         scope.launch(Dispatchers.Main) {
             while (isActive) {
                 delay(5_000)
@@ -169,6 +172,8 @@ class MusicPlaybackService : MediaSessionService() {
         LibraryStore.get(this).flushListeningTime()
         effects?.release()
         effects = null
+        extras?.release()
+        extras = null
         session?.run {
             store.savePosition(player)
             player.release()

@@ -1,5 +1,11 @@
 package com.example.musica.ui
 
+import com.example.musica.data.playback.PlaybackRules
+import com.example.musica.data.PlaybackPrefs
+import androidx.compose.material3.Switch
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -63,6 +69,7 @@ internal fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SectionCard("Notificaciones") { NotificationSection() }
+                SectionCard("Reproducción") { PlaybackSection() }
                 SectionCard("Sonido") {
                     Button(onClick = onOpenEqualizer) { Text("Ecualizador y graves") }
                 }
@@ -137,6 +144,37 @@ internal fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancelar") } }
         )
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackSection() {
+    val context = LocalContext.current
+    val prefs = remember { PlaybackPrefs(context) }
+    var speed by remember { mutableStateOf(prefs.speed) }
+    var leveling by remember { mutableStateOf(prefs.leveling) }
+    var fade by remember { mutableStateOf(prefs.fade) }
+    var skip by remember { mutableStateOf(prefs.skipNonMusic) }
+    var colors by remember { mutableStateOf(prefs.coverColors) }
+
+    Text("Velocidad")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlaybackRules.SPEEDS.forEach { value ->
+            FilterChip(speed == value, { speed = value; prefs.speed = value }, { Text("${value}x") })
+        }
+    }
+    Toggle("Volumen parejo (Android 9 o superior)", leveling) { leveling = it; prefs.leveling = it }
+    Toggle("Fundido entre canciones", fade) { fade = it; prefs.fade = it }
+    Toggle("Saltar partes sin música (SponsorBlock)", skip) { skip = it; prefs.skipNonMusic = it }
+    Toggle("Colores según la portada", colors) { colors = it; prefs.coverColors = it }
+}
+
+@Composable
+private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onChange)
     }
 }
 

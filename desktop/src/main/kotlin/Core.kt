@@ -28,6 +28,12 @@ class Library(private val file: File) {
     var dark = true
     var volume = 80
     var discordApplicationId = ""
+    var speed = 1f
+    var leveling = false
+    var fade = false
+    var skipNonMusic = false
+    var coverColors = false
+    val resume = mutableMapOf<String, Long>()
     private var unsavedListeningMs = 0L
 
     init {
@@ -44,6 +50,14 @@ class Library(private val file: File) {
             dark = json.optBoolean("dark", true)
             volume = json.optInt("volume", 80)
             discordApplicationId = json.optString("discordApplicationId")
+            speed = json.optDouble("speed", 1.0).toFloat()
+            leveling = json.optBoolean("leveling")
+            fade = json.optBoolean("fade")
+            skipNonMusic = json.optBoolean("skipNonMusic")
+            coverColors = json.optBoolean("coverColors")
+            json.optJSONObject("resume")?.let { saved ->
+                saved.keys().forEach { resume[it] = saved.getLong(it) }
+            }
         }.onFailure {
             // Un archivo dañado se aparta para no pisarlo al guardar
             file.copyTo(File(file.path + ".roto"), overwrite = true)
@@ -108,6 +122,12 @@ class Library(private val file: File) {
             .put("dark", dark)
             .put("volume", volume)
             .put("discordApplicationId", discordApplicationId)
+            .put("speed", speed.toDouble())
+            .put("leveling", leveling)
+            .put("fade", fade)
+            .put("skipNonMusic", skipNonMusic)
+            .put("coverColors", coverColors)
+            .put("resume", JSONObject(resume.toMap()))
         file.parentFile.mkdirs()
         val temp = File(file.path + ".tmp")
         temp.writeText(json.toString())

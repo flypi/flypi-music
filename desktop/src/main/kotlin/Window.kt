@@ -1,5 +1,10 @@
 package flypi
 
+import javax.swing.JRadioButtonMenuItem
+import javax.swing.JCheckBoxMenuItem
+import com.example.musica.data.playback.SponsorBlock
+import com.example.musica.data.playback.Segment
+import com.example.musica.data.playback.PlaybackRules
 import java.util.Collections
 import java.security.MessageDigest
 import java.io.File
@@ -243,6 +248,10 @@ class Window(
     private var repeat = 0 // 0 no, 1 todo, 2 una
     private var retried = false
     private var pendingPlayCount = false
+    private var resumeTo = 0L
+    private val sponsorBlock = SponsorBlock()
+    private var segments = listOf<Segment>()
+    private var segmentsJob: Job? = null
     private var lastStatsPositionMs = 0L
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
@@ -299,6 +308,7 @@ class Window(
         }
         addWindowListener(object : WindowAdapter() {
             override fun windowClosing(e: java.awt.event.WindowEvent?) {
+                rememberPosition()
                 library.save()
                 discord.close()
             }
@@ -490,6 +500,10 @@ class Window(
         }
         val right = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 16))
         right.add(favoriteButton)
+        val options = JButton("Opciones")
+        options.toolTipText = "Velocidad, volumen y fundido"
+        options.addActionListener { playbackMenu(options) }
+        right.add(options)
         right.add(volume)
         artist.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
         artist.toolTipText = "Abrir página del artista"
@@ -817,7 +831,10 @@ class Window(
 
     private fun play(at: Int, isRetry: Boolean = false) {
         val song = queue.getOrNull(at) ?: return
+        rememberPosition()
         index = at
+        resumeTo = library.resume[song.url] ?: 0
+        loadSegments(song.url)
         retried = isRetry
         pendingPlayCount = !isRetry
         lastStatsPositionMs = 0
@@ -829,7 +846,9 @@ class Window(
             try {
                 val audio = extractor.resolveAudio(song)
                 status.text = " "
-                player?.media()?.play(audio.url, ":no-video", ":http-user-agent=${audio.userAgent}", ":http-reconnect")
+                val options = mutableListOf(":no-video", ":http-user-agent=${audio.userAgent}", ":http-reconnect")
+                if (library.leveling) options += ":audio-filter=normvol"
+                player?.media()?.play(audio.url, *options.toTypedArray())
                 if (!isRetry) library.addToHistory(song)
                 if (section == "Historial") refresh()
             } catch (e: CancellationException) {
@@ -901,12 +920,18 @@ class Window(
         playButton.repaint()
         if (value) {
             player?.audio()?.setVolume(library.volume)
+            player?.controls()?.setRate(library.speed)
+            if (resumeTo > 0) {
+                player?.controls()?.setTime(resumeTo)
+                resumeTo = 0
+            }
             if (pendingPlayCount) {
                 queue.getOrNull(index)?.let(library::recordPlay)
                 pendingPlayCount = false
             }
             queue.getOrNull(index)?.let(discord::setPlaying)
         } else {
+            rememberPosition()
             discord.setPlaying(null)
         }
     }
@@ -946,6 +971,12 @@ class Window(
             song?.let { library.recordListeningTime(it, listenedMs) }
         }
         lastStatsPositionMs = ms
+        val length = player?.status()?.length() ?: 0
+        if (library.fade && length > 0) {
+            player?.audio()?.setVolume((library.volume * PlaybackRules.fade(ms, length)).toInt())
+        }
+        segments.firstOrNull { ms >= it.startMs && ms < it.endMs - 500 }
+            ?.let { player?.controls()?.setTime(it.endMs) }
         elapsed.text = time(ms / 1000)
         val duration = player?.status()?.length() ?: 0
         if (duration > 0 && !seek.valueIsAdjusting) {
@@ -954,6 +985,49 @@ class Window(
             updatingSeek = false
         }
         setLine(ms)
+    }
+
+    private fun rememberPosition() {
+        val song = queue.getOrNull(index) ?: return
+        val status = player?.status() ?: return
+        val length = status.length()
+        if (!PlaybackRules.isLong(length)) return
+        val point = PlaybackRules.resumePoint(status.time(), length)
+        if (point == null) library.resume.remove(song.url) else library.resume[song.url] = point
+    }
+
+    private fun loadSegments(url: String) {
+        segmentsJob?.cancel()
+        segments = emptyList()
+        if (!library.skipNonMusic) return
+        segmentsJob = scope.launch {
+            segments = withContext(Dispatchers.IO) { sponsorBlock.nonMusic(url) }
+        }
+    }
+
+    private fun playbackMenu(button: JButton) {
+        val menu = JPopupMenu()
+        val speeds = JMenu("Velocidad")
+        PlaybackRules.SPEEDS.forEach { value ->
+            speeds.add(JRadioButtonMenuItem("${value}x", value == library.speed).apply {
+                addActionListener { library.speed = value; library.save(); player?.controls()?.setRate(value) }
+            })
+        }
+        menu.add(speeds)
+        fun option(text: String, selected: Boolean, change: (Boolean) -> Unit) =
+            menu.add(JCheckBoxMenuItem(text, selected).apply {
+                addActionListener { change(isSelected); library.save() }
+            })
+        option("Volumen parejo (desde la próxima canción)", library.leveling) { library.leveling = it }
+        option("Fundido entre canciones", library.fade) {
+            library.fade = it
+            if (!it) player?.audio()?.setVolume(library.volume)
+        }
+        option("Saltar partes sin música", library.skipNonMusic) {
+            library.skipNonMusic = it
+            queue.getOrNull(index)?.let { song -> loadSegments(song.url) }
+        }
+        menu.show(button, 0, -menu.preferredSize.height)
     }
 
     fun setLine(ms: Long) {
