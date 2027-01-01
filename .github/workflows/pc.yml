@@ -54,11 +54,7 @@ jobs:
           export FLYPI_M4A="$(cygpath -w "$GITHUB_WORKSPACE/desktop/pruebas/tono.m4a")"
           export FLYPI_WEBM="$(cygpath -w "$GITHUB_WORKSPACE/desktop/pruebas/tono.webm")"
           export FLYPI_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/desktop/pruebas/tono.webm"
-          # Memoria con la configuración anterior de Java, para comparar
-          echo "--- antes"
           timeout 180 ./runtime/bin/java.exe -Xmx256m "-Djna.library.path=$(cygpath -w "$PWD/vlc")" -cp "lib/*" flypi.MainKt --prueba "$(cygpath -w "$GITHUB_WORKSPACE/salida")"
-          echo "--- ahora"
-          timeout 180 ./runtime/bin/java.exe -Xmx256m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 "-Djna.library.path=$(cygpath -w "$PWD/vlc")" -cp "lib/*" flypi.MainKt --prueba "$(cygpath -w "$GITHUB_WORKSPACE/salida")"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
