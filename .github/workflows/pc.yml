@@ -91,7 +91,12 @@ jobs:
           mkdir salida
           export FLYPI_M4A="$PWD/desktop/pruebas/tono.m4a" FLYPI_WEBM="$PWD/desktop/pruebas/tono.webm"
           export FLYPI_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/desktop/pruebas/tono.webm"
-          timeout 180 xvfb-run -a "paquete/Flypi Music/flypi-music.sh" --prueba "$PWD/salida"
+          code=0
+          timeout 180 xvfb-run -a "paquete/Flypi Music/flypi-music.sh" --prueba "$PWD/salida" > prueba.log 2>&1 || code=$?
+          cat prueba.log
+          # El final del registro queda visible como anotación si falla
+          [ $code -eq 0 ] || echo "::error::código $code: $(tail -n 20 prueba.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: flypi-music-pc-linux
