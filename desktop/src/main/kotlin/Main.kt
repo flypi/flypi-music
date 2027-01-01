@@ -98,7 +98,10 @@ private fun test(output: File) {
         ImageIO.write(image, "png", File(output, "captura.png"))
     }
     System.gc()
-    ProcessBuilder("tasklist", "/FI", "PID eq ${ProcessHandle.current().pid()}", "/FO", "CSV", "/NH")
-        .inheritIO().start().waitFor()
+    // Informa la memoria usada; tasklist solo existe en Windows
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        ProcessBuilder("tasklist", "/FI", "PID eq ${ProcessHandle.current().pid()}", "/FO", "CSV", "/NH")
+            .inheritIO().start().waitFor()
+    }
     exitProcess(if (factory == null) 1 else 0)
 }
