@@ -45,6 +45,12 @@ internal class PlaybackExtrasController(
             while (isActive) {
                 delay(250)
                 if (!player.isPlaying) continue
+                val sleepAt = prefs.prefs.getLong("sleepAt", 0)
+                if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) {
+                    // Un temporizador viejo (ya estaba en pausa) no debe frenar la música
+                    if (System.currentTimeMillis() - sleepAt < 5_000) player.pause()
+                    prefs.prefs.edit().putLong("sleepAt", 0).apply()
+                }
                 val position = player.currentPosition
                 player.volume =
                     if (prefs.fade && player.duration != C.TIME_UNSET) {

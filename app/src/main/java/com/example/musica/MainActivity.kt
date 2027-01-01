@@ -1,5 +1,16 @@
 package com.example.musica
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.musica.data.findUpdate
 import android.app.Application
 import android.graphics.Color
 import android.os.Bundle
@@ -245,6 +256,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         library.moveInPlaylist(playlistId, from, to)
 
     fun playQueue(songs: List<Song>, startIndex: Int) = player.playQueue(songs, startIndex)
+    fun enqueue(song: Song, next: Boolean) = player.enqueue(song, next)
     fun playPause() = player.togglePlayPause()
     fun next() = player.next()
     fun previous() = player.previous()
@@ -336,6 +348,26 @@ class MainActivity : ComponentActivity() {
                 val podcasts by viewModel.podcasts.collectAsStateWithLifecycle()
                 // Se lee recién donde se dibuja, así solo esa parte se actualiza
                 val position = viewModel.position.collectAsStateWithLifecycle()
+                var update by remember { mutableStateOf<String?>(null) }
+                val context = LocalContext.current
+                LaunchedEffect(Unit) {
+                    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    update = findUpdate(version.orEmpty())
+                }
+                update?.let { url ->
+                    AlertDialog(
+                        onDismissRequest = { update = null },
+                        title = { Text("Hay una versión nueva") },
+                        text = { Text("Exportá tu biblioteca antes de actualizar, desde Ajustes.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                update = null
+                            }) { Text("Descargar") }
+                        },
+                        dismissButton = { TextButton(onClick = { update = null }) { Text("Después") } }
+                    )
+                }
                 BasicMusicScreen(
                     positionMs = { position.value },
                     podcasts = podcasts,
@@ -365,6 +397,7 @@ class MainActivity : ComponentActivity() {
                     onSongClick = viewModel::playQueue,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onPlayPause = viewModel::playPause,
+                    onEnqueue = viewModel::enqueue,
                     onSeek = viewModel::seek,
                     onPrevious = viewModel::previous,
                     onNext = viewModel::next,

@@ -17,6 +17,8 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
@@ -52,6 +54,8 @@ data class PlayableVideo(
 /** Contrato del motor de extracción: la UI y el player no conocen NewPipe. */
 interface MusicExtractor {
     suspend fun search(query: String): List<Song>
+    /** Nombre y canciones de una playlist (hasta 500). */
+    suspend fun playlist(url: String): Pair<String, List<Song>>
     suspend fun resolveAudio(song: Song): PlayableAudio
     suspend fun resolveVideo(song: Song): PlayableVideo
 }
@@ -83,6 +87,21 @@ class NewPipeMusicExtractor(
                     thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
                 )
             }
+    }
+
+    override suspend fun playlist(url: String): Pair<String, List<Song>> = withContext(dispatcher) {
+        val info = PlaylistInfo.getInfo(youtube, url)
+        val items = info.relatedItems.toMutableList()
+        var page = info.nextPage
+        while (Page.isValid(page) && items.size < 500) {
+            val more = PlaylistInfo.getMoreItems(youtube, url, page)
+            items += more.items
+            page = more.nextPage
+        }
+        info.name to items.map { item ->
+            Song(item.url, item.name, item.uploaderName.orEmpty(), item.duration,
+                item.thumbnails.maxByOrNull { it.width }?.url)
+        }
     }
 
     override suspend fun resolveAudio(song: Song): PlayableAudio = withContext(dispatcher) {

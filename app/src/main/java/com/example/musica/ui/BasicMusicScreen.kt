@@ -1,5 +1,6 @@
 package com.example.musica.ui
 
+import androidx.compose.foundation.combinedClickable
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
@@ -136,6 +137,7 @@ fun BasicMusicScreen(
     onSongClick: (List<Song>, Int) -> Unit,
     onToggleFavorite: (Song) -> Unit,
     onPlayPause: () -> Unit,
+    onEnqueue: (Song, Boolean) -> Unit,
     onSeek: (Long) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -528,6 +530,22 @@ fun BasicMusicScreen(
                                 favorite = song.url in favoriteUrls,
                                 onToggleFavorite = { onToggleFavorite(song) },
                                 menu = { close ->
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    MenuItem("Reproducir a continuación", Icons.Next) {
+                                        close()
+                                        onEnqueue(song, true)
+                                    }
+                                    MenuItem("Agregar a la cola", Icons.PlaylistAdd) {
+                                        close()
+                                        onEnqueue(song, false)
+                                    }
+                                    MenuItem("Compartir", Icons.More) {
+                                        close()
+                                        val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                            .setType("text/plain")
+                                            .putExtra(android.content.Intent.EXTRA_TEXT, "${song.title} - ${song.artist}\n${song.url}")
+                                        context.startActivity(android.content.Intent.createChooser(send, "Compartir canción"))
+                                    }
                                     MenuItem("Página del artista", Icons.History) {
                                         close()
                                         showArtist(song)
@@ -1071,6 +1089,7 @@ private fun PlaylistNameDialog(
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(
     song: Song,
@@ -1083,6 +1102,7 @@ private fun SongRow(
     menu: @Composable (close: () -> Unit) -> Unit,
     onClick: () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1091,7 +1111,7 @@ private fun SongRow(
             .background(
                 if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = { expanded = true })
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1115,7 +1135,6 @@ private fun SongRow(
                 color = if (failed) MaterialTheme.colorScheme.error else Color.Unspecified
             )
         }
-        var expanded by remember { mutableStateOf(false) }
         Row {
             // Solo se muestra cuando hay algo que informar
             if (download != null) DownloadButton(download, onDownload, onRemoveDownload)

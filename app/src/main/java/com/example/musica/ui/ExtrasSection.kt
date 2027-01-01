@@ -1,0 +1,91 @@
+package com.example.musica.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.example.musica.data.LibraryStore
+import com.example.musica.data.PlaybackPrefs
+import com.example.musica.data.exportJson
+import com.example.musica.data.extractor.NewPipeMusicExtractor
+import com.example.musica.data.importJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Temporizador, radio automática, respaldo e importación de playlists. */
+@Composable
+internal fun ExtrasSection() {
+    val context = LocalContext.current
+    val library = remember { LibraryStore.get(context) }
+    val prefs = remember { PlaybackPrefs(context).prefs }
+    val scope = rememberCoroutineScope()
+    var sleep by remember { mutableStateOf(0) }
+    var radio by remember { mutableStateOf(prefs.getBoolean("radio", true)) }
+    var link by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) message = runCatching {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(library.exportJson().toByteArray()) }
+            "Biblioteca exportada"
+        }.getOrDefault("No se pudo exportar")
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) message = runCatching {
+            library.importJson(context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
+            "Biblioteca importada"
+        }.getOrDefault("Ese archivo no es un respaldo válido")
+    }
+
+    Text("Temporizador para dormir")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0, 15, 30, 60).forEach { minutes ->
+            FilterChip(sleep == minutes, {
+                sleep = minutes
+                val at = if (minutes == 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+                prefs.edit().putLong("sleepAt", at).apply()
+            }, { Text(if (minutes == 0) "No" else "$minutes min") })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Switch(radio, { radio = it; prefs.edit().putBoolean("radio", it).apply() })
+        Text("Radio automática al terminar la cola")
+    }
+    Button(onClick = { save.launch("flypi-biblioteca.json") }) { Text("Exportar biblioteca") }
+    OutlinedButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Importar biblioteca") }
+    OutlinedTextField(link, { link = it }, label = { Text("Enlace de playlist de YouTube") }, singleLine = true)
+    Button(enabled = !busy && link.isNotBlank(), onClick = {
+        busy = true
+        message = "Importando…"
+        scope.launch {
+            message = try {
+                val (name, songs) = NewPipeMusicExtractor().playlist(link.trim())
+                val id = library.createPlaylist(name.ifBlank { "Playlist importada" })!!
+                songs.forEach { library.addToPlaylist(id, it) }
+                "Se importaron ${songs.size} canciones"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "No se pudo importar ese enlace"
+            }
+            busy = false
+        }
+    }) { Text("Importar playlist") }
+    message?.let { Text(it) }
+}

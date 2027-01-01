@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -116,6 +117,7 @@ class MusicPlaybackService : MediaSessionService() {
         store.restore(player)
         player.addListener(RecoveryListener(player))
         player.addListener(store.saver(player))
+        player.addListener(radio(player))
         val library = LibraryStore.get(this)
         val historyRecorder = HistoryRecorder(player, library)
         player.addListener(historyRecorder)
@@ -147,6 +149,45 @@ class MusicPlaybackService : MediaSessionService() {
             )
         }
         session = builder.build()
+    }
+
+    /** Al llegar a la última canción, suma parecidas a la cola. */
+    private fun radio(player: ExoPlayer) = object : Player.Listener {
+        private var loading = false
+        private val prefs = PlaybackPrefs(this@MusicPlaybackService).prefs
+        private val extractor = NewPipeMusicExtractor()
+
+        override fun onEvents(p: Player, events: Player.Events) {
+            if (loading || !player.playWhenReady || player.repeatMode != Player.REPEAT_MODE_OFF ||
+                player.hasNextMediaItem() || !prefs.getBoolean("radio", true)
+            ) return
+            val data = player.currentMediaItem?.mediaMetadata ?: return
+            val artist = data.artist?.toString().orEmpty()
+            // Los audios largos suelen ser podcasts
+            if (artist.isBlank() || (data.durationMs ?: 0) > 15 * 60_000) return
+            loading = true
+            scope.launch(Dispatchers.Main) {
+                try {
+                    val found = extractor.search("$artist mix")
+                    val queued = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toSet()
+                    val more = found.filter { it.url !in queued }.distinctBy { it.url }.take(10).map {
+                        MediaItem.Builder().setMediaId(it.url).setUri(it.url).setMediaMetadata(
+                            MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist)
+                                .setArtworkUri(it.thumbnailUrl?.let(Uri::parse))
+                                .setDurationMs(it.durationSeconds.coerceAtLeast(0) * 1000).build()
+                        ).build()
+                    }
+                    val ended = player.playbackState == Player.STATE_ENDED
+                    val first = player.mediaItemCount
+                    player.addMediaItems(more)
+                    if (ended && more.isNotEmpty()) player.seekToDefaultPosition(first)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+                loading = false
+            }
+        }
     }
 
     /** Los efectos siguen a la sesión de audio y a los ajustes, sin tocar la reproducción. */

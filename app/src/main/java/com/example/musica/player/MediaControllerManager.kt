@@ -102,6 +102,16 @@ class MediaControllerManager(context: Context) {
         }
     }
 
+    /** Agrega a continuación de la actual o al final. Sin cola, la reproduce. */
+    fun enqueue(song: Song, next: Boolean) = withController {
+        val index = if (next) it.currentMediaItemIndex + 1 else it.mediaItemCount
+        if (it.mediaItemCount == 0) {
+            it.setMediaItem(song.toMediaItem())
+            it.prepare()
+            it.play()
+        } else it.addMediaItem(index.coerceIn(0, it.mediaItemCount), song.toMediaItem())
+    }
+
     fun togglePlayPause() = withController {
         when {
             it.playerError != null || it.playbackState == Player.STATE_IDLE -> {

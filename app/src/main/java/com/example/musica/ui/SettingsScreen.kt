@@ -102,6 +102,7 @@ internal fun SettingsScreen(
                         Text(it, color = MaterialTheme.colorScheme.primary)
                     }
                 }
+                SectionCard("Extras") { ExtrasSection() }
                 SectionCard("Contacto") { ContactSection() }
 
                 Wordmark(
