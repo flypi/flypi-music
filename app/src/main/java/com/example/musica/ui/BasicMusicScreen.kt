@@ -184,8 +184,8 @@ fun BasicMusicScreen(
         if (reordering) reorderingId = null else openId = null
     }
     var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
-    var artistReturnOverlay by remember { mutableStateOf(Overlay.NONE) }
-    var videoReturnOverlay by remember { mutableStateOf(Overlay.NONE) }
+    var artistReturnOverlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
+    var videoReturnOverlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
     val showArtist: (Song) -> Unit = {
         artistReturnOverlay = overlay
         onOpenArtist(it)
@@ -251,7 +251,7 @@ fun BasicMusicScreen(
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
                         when (tab) {
-                            Tab.HOME -> "Tu música, a mano"
+                            Tab.HOME -> greeting()
                             Tab.SEARCH -> "¿Qué querés escuchar?"
                             else -> tab.label
                         },
@@ -1165,3 +1165,11 @@ private fun MiniPlayer(
         }
     }
 }
+
+/** Saludo según la hora del teléfono. */
+private fun greeting(): String =
+    when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+        in 6..11 -> "Buenos días"
+        in 12..19 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }

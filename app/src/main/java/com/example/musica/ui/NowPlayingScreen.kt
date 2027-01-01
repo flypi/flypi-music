@@ -1,5 +1,11 @@
 package com.example.musica.ui
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import coil.request.ImageRequest
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.drawable.Drawable
@@ -82,6 +88,9 @@ internal fun NowPlayingScreen(
     onRepeat: () -> Unit
 ) {
     BackHandler(onBack = onClose)
+    val context = LocalContext.current
+    val next by rememberUpdatedState(onNext)
+    val previous by rememberUpdatedState(onPrevious)
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var artworkColor by remember(song.thumbnailUrl) { mutableStateOf<Color?>(null) }
     // Vuelve a buscar si cambia la canción con la letra abierta
@@ -161,17 +170,37 @@ internal fun NowPlayingScreen(
                     )
                 } else {
                     AsyncImage(
-                        model = largeCoverUrl(song.thumbnailUrl),
+                        // Sin bitmap de hardware: sus píxeles se leen para sacar el color
+                        model = remember(song.thumbnailUrl) {
+                            ImageRequest.Builder(context)
+                                .data(largeCoverUrl(song.thumbnailUrl))
+                                .allowHardware(false)
+                                .build()
+                        },
                         contentDescription = "Portada",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .padding(bottom = 16.dp)
                             .size(coverSize)
+                            // Deslizar la portada cambia de canción
+                            .pointerInput(Unit) {
+                                var total = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onDragEnd = {
+                                        if (total < -80.dp.toPx()) next()
+                                        else if (total > 80.dp.toPx()) previous()
+                                    }
+                                ) { _, amount -> total += amount }
+                            }
                             .shadow(24.dp, RoundedCornerShape(28.dp))
                             .clip(RoundedCornerShape(28.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         onSuccess = { state ->
-                            artworkColor = sampleArtworkColor(state.result.drawable)
+                            // El color es un adorno: si falla, no debe cerrar la app
+                            artworkColor = runCatching {
+                                sampleArtworkColor(state.result.drawable)
+                            }.getOrNull()
                         }
                     )
                 }
@@ -209,6 +238,15 @@ internal fun NowPlayingScreen(
                     }
                     SeekBar(song.url, player, positionMs, onSeek)
                     PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
+                    TextButton(
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, "${song.title} - ${song.artist}\n${song.url}")
+                            context.startActivity(Intent.createChooser(send, "Compartir canción"))
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) { Text("Compartir") }
                     Surface(
                         Modifier.fillMaxWidth().padding(vertical = 20.dp),
                         shape = MaterialTheme.shapes.large,
