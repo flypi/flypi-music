@@ -206,7 +206,7 @@ fun BasicMusicScreen(
         overlay == Overlay.ARTIST || overlay == Overlay.VIDEO ||
         (overlay != Overlay.NONE && state.currentSong != null)
     RequestNotificationPermissionOnFirstPlay(player.playWhenReady)
-    val songs = when (tab) {
+    val allSongs = when (tab) {
         Tab.HOME -> emptyList()
         Tab.PLAYLISTS -> open?.songs.orEmpty()
         Tab.SEARCH -> if (podcastMode) podcasts.episodes else state.results
@@ -214,6 +214,11 @@ fun BasicMusicScreen(
         Tab.HISTORY -> history
         // Lo más nuevo primero
         Tab.DOWNLOADS -> downloads.values.map { it.song }.asReversed()
+    }
+    var filter by rememberSaveable(tab, openId) { mutableStateOf("") }
+    val filterable = (tab == Tab.FAVORITES || open != null) && !reordering
+    val songs = if (!filterable || filter.isBlank()) allSongs else allSongs.filter {
+        it.title.contains(filter.trim(), ignoreCase = true) || it.artist.contains(filter.trim(), ignoreCase = true)
     }
     val favoriteUrls = remember(favorites) { favorites.mapTo(HashSet()) { it.url } }
     val submit = {
@@ -332,10 +337,23 @@ fun BasicMusicScreen(
                             onToggleReorder = {
                                 reorderingId = if (reordering) null else open.id
                             },
-                            onPlay = { onSongClick(open.songs, 0) }
+                            onPlay = { onSongClick(open.songs, 0) },
+                            onDownloadAll = {
+                                open.songs.filter { downloads[it.url]?.status != DownloadStatus.DONE }
+                                    .forEach(onDownload)
+                            }
                         )
                     }
                 }
+
+                if (filterable && allSongs.isNotEmpty()) OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    singleLine = true,
+                    placeholder = { Text("Filtrar por canción o artista") },
+                    shape = RoundedCornerShape(28.dp)
+                )
 
                 if (tab == Tab.DOWNLOADS && songs.isNotEmpty()) {
                     val done = downloads.values.filter { it.status == DownloadStatus.DONE }
@@ -956,7 +974,8 @@ private fun PlaylistHeader(
     onBack: () -> Unit,
     onRename: () -> Unit,
     onToggleReorder: () -> Unit,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    onDownloadAll: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -981,6 +1000,7 @@ private fun PlaylistHeader(
                 onClick = onToggleReorder,
                 enabled = reordering || playlist.songs.size > 1
             ) { Text(if (reordering) "Listo" else "Reordenar") }
+            TextButton(onClick = onDownloadAll, enabled = playlist.songs.isNotEmpty()) { Text("Descargar") }
         }
     }
 }

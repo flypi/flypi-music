@@ -373,10 +373,19 @@ class Window(
                 toolTipText = "Configura Rich Presence con tu Application ID pública"
                 addActionListener { configureDiscord() }
             })
+            add(JButton("Importar del celular").apply { addActionListener { importBackup() } })
             add(JButton("Contacto").apply { addActionListener { showContact() } })
             add(theme)
         }
         add(footer, BorderLayout.SOUTH)
+    }
+
+    private fun importBackup() {
+        val chooser = javax.swing.JFileChooser()
+        if (chooser.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return
+        val ok = runCatching { library.importBackup(chooser.selectedFile.readText()) }.isSuccess
+        refresh()
+        status.text = if (ok) "Biblioteca importada." else "Ese archivo no es un respaldo válido."
     }
 
     private fun showContact() {

@@ -71,6 +71,27 @@ class Library(private val file: File) {
         save()
     }
 
+    /** Suma el respaldo exportado desde el celular; no borra nada. */
+    fun importBackup(text: String) {
+        fun parse(array: JSONArray) = List(array.length()) {
+            val o = array.getJSONObject(it)
+            Song(o.getString("url"), o.optString("title"), o.optString("artist"), o.optLong("duration"),
+                o.optString("thumbnail").ifEmpty { null })
+        }
+        // Se lee todo antes de tocar la biblioteca: un archivo inválido no deja cambios a medias
+        val json = JSONObject(text)
+        val newFavorites = parse(json.getJSONArray("favorites"))
+        val lists = json.getJSONArray("playlists")
+        val newLists = List(lists.length()) { lists.getJSONObject(it) }
+            .map { it.getString("name") to parse(it.getJSONArray("songs")) }
+        favorites += newFavorites.filterNot(::isFavorite)
+        newLists.forEach { (name, songs) ->
+            val list = playlists.firstOrNull { it.name == name } ?: Playlist(name).also { playlists += it }
+            list.songs += songs.filter { song -> list.songs.none { it.url == song.url } }
+        }
+        save()
+    }
+
     fun addToHistory(song: Song) {
         history.removeAll { it.url == song.url }
         history.add(0, song)

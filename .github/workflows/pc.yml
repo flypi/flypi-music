@@ -65,3 +65,34 @@ jobs:
         with:
           name: captura-pc
           path: salida/captura.png
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - run: gradle -p desktop installDist --no-daemon
+      - name: Armar el paquete
+        run: |
+          mkdir -p "paquete/Flypi Music"
+          cp -r desktop/build/install/flypi-music-pc/lib desktop/flypi-music.sh "paquete/Flypi Music/"
+          chmod +x "paquete/Flypi Music/flypi-music.sh"
+          tar -czf flypi-music-linux.tar.gz -C paquete "Flypi Music"
+      - name: Probar con el VLC del sistema
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq vlc xvfb > /dev/null
+          mkdir salida
+          export FLYPI_M4A="$PWD/desktop/pruebas/tono.m4a" FLYPI_WEBM="$PWD/desktop/pruebas/tono.webm"
+          export FLYPI_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/desktop/pruebas/tono.webm"
+          timeout 180 xvfb-run -a "paquete/Flypi Music/flypi-music.sh" --prueba "$PWD/salida"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flypi-music-pc-linux
+          path: flypi-music-linux.tar.gz
