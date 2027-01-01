@@ -1,8 +1,10 @@
 name: Compilar PC
 on:
   push:
+    branches: ['**']
     paths: ['desktop/**', 'app/src/main/java/com/example/musica/data/**', '.github/workflows/pc.yml']
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   windows:
@@ -34,6 +36,12 @@ jobs:
           7z x -y vlc.zip > /dev/null
           mkdir "$dir/vlc"
           cp -r vlc-3.0.21/libvlc.dll vlc-3.0.21/libvlccore.dll vlc-3.0.21/plugins vlc-3.0.21/COPYING.txt "$dir/vlc/"
+          # Flypi Music solo reproduce audio: sobran los complementos de video e interfaz
+          du -sm "$dir/vlc"
+          for p in gui video_filter video_output video_chroma video_splitter visualization spu stream_out mux meta_engine services_discovery lua text_renderer d3d11 d3d9; do
+            rm -rf "$dir/vlc/plugins/$p"
+          done
+          du -sm "$dir/vlc"
           cp "desktop/Flypi Music.bat" "$dir/"
       - name: Probar el paquete y sacar una captura
         shell: bash
@@ -43,7 +51,14 @@ jobs:
           cd "paquete/Flypi Music"
           export PATH="$PWD/vlc:$PWD/runtime/bin:$PATH"
           export VLC_PLUGIN_PATH="$(cygpath -w "$PWD/vlc/plugins")"
+          export FLYPI_M4A="$(cygpath -w "$GITHUB_WORKSPACE/desktop/pruebas/tono.m4a")"
+          export FLYPI_WEBM="$(cygpath -w "$GITHUB_WORKSPACE/desktop/pruebas/tono.webm")"
+          export FLYPI_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/desktop/pruebas/tono.webm"
+          # Memoria con la configuración anterior de Java, para comparar
+          echo "--- antes"
           timeout 180 ./runtime/bin/java.exe -Xmx256m "-Djna.library.path=$(cygpath -w "$PWD/vlc")" -cp "lib/*" flypi.MainKt --prueba "$(cygpath -w "$GITHUB_WORKSPACE/salida")"
+          echo "--- ahora"
+          timeout 180 ./runtime/bin/java.exe -Xmx256m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 "-Djna.library.path=$(cygpath -w "$PWD/vlc")" -cp "lib/*" flypi.MainKt --prueba "$(cygpath -w "$GITHUB_WORKSPACE/salida")"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -144,7 +144,7 @@ class Library(private val file: File) {
     }
 
     private companion object {
-        const val LISTENING_SAVE_INTERVAL_MS = 10_000L
+        const val LISTENING_SAVE_INTERVAL_MS = 60_000L
     }
 
     private fun songs(array: JSONArray?): MutableList<Song> = MutableList(array?.length() ?: 0) {

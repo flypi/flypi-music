@@ -1,5 +1,8 @@
 package flypi
 
+import java.util.Collections
+import java.security.MessageDigest
+import java.io.File
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.Song
 import com.example.musica.data.podcast.Podcast
@@ -146,9 +149,26 @@ private class Glyph(var shape: Shape, private val size: Int, private val color: 
 
 /** Portadas en segundo plano; se guardan ya achicadas para no gastar memoria. */
 private object Covers {
-    private val cache = ConcurrentHashMap<String, ImageIcon>()
+    private const val MAX_IN_MEMORY = 300
+    private const val MAX_DISK_BYTES = 50L * 1024 * 1024
+
+    // Las menos usadas salen primero
+    private val cache = Collections.synchronizedMap(object : LinkedHashMap<String, ImageIcon>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageIcon>?) = size > MAX_IN_MEMORY
+    })
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private val pool = Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
+    private val folder = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "FlypiMusic/portadas")
+
+    init {
+        pool.execute {
+            var total = 0L
+            folder.listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+                total += it.length()
+                if (total > MAX_DISK_BYTES) it.delete()
+            }
+        }
+    }
 
     fun get(url: String?, size: Int, onReady: () -> Unit): Icon {
         if (url == null) return Placeholder(size)
@@ -156,13 +176,30 @@ private object Covers {
         cache[key]?.let { return it }
         if (pending.add(key)) pool.execute {
             runCatching {
-                val connection = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
-                val image = connection.getInputStream().use { ImageIO.read(it) }
+                val image = ImageIO.read(file(url))
                 cache[key] = ImageIcon(image.getScaledInstance(size, size, Image.SCALE_SMOOTH))
+                pending.remove(key)
                 SwingUtilities.invokeLater(onReady)
             }
         }
         return Placeholder(size)
+    }
+
+    /** La portada en disco; si falta o está dañada, se baja. */
+    private fun file(url: String): File {
+        val name = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(folder, name)
+        if (file.length() > 0 && runCatching { ImageIO.read(file) != null }.getOrDefault(false)) return file
+        folder.mkdirs()
+        val connection = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
+        val temp = File.createTempFile("portada", null, folder)
+        try {
+            connection.getInputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+            temp.copyTo(file, overwrite = true)
+        } finally {
+            temp.delete()
+        }
+        return file
     }
 
     private class Placeholder(private val size: Int) : Icon {

@@ -158,7 +158,8 @@ fun BasicMusicScreen(
     podcasts: PodcastUiState,
     onSearchPodcasts: (String) -> Unit,
     onOpenPodcast: (Podcast) -> Unit,
-    onClosePodcast: () -> Unit
+    onClosePodcast: () -> Unit,
+    positionMs: () -> Long
 ) {
     var podcastMode by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -553,6 +554,7 @@ fun BasicMusicScreen(
 
                 state.currentSong?.let {
                     MiniPlayer(
+                        positionMs = positionMs,
                         song = it,
                         player = player,
                         favorite = it.url in favoriteUrls,
@@ -585,6 +587,7 @@ fun BasicMusicScreen(
         val current = state.currentSong
         if (current != null && overlay == Overlay.PLAYER) {
             NowPlayingScreen(
+                positionMs = positionMs,
                 song = current,
                 player = player,
                 favorite = current.url in favoriteUrls,
@@ -1108,12 +1111,14 @@ private fun MiniPlayer(
     onToggleFavorite: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    positionMs: () -> Long
 ) {
     val playing = player.playWhenReady && player.error == null
-    val progress =
-        if (player.durationMs > 0) (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f)
+    val progress = {
+        if (player.durationMs > 0) (positionMs().toFloat() / player.durationMs).coerceIn(0f, 1f)
         else 0f
+    }
 
     Surface(
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1154,7 +1159,7 @@ private fun MiniPlayer(
                 IconButton(onClick = onNext) { Icon(Icons.Next, "Siguiente") }
             }
             LinearProgressIndicator(
-                progress = { progress },
+                progress = progress,
                 modifier = Modifier.fillMaxWidth().height(2.dp)
             )
         }

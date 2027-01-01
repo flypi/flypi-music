@@ -13,7 +13,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.runBlocking
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 
-private fun vlc() = runCatching { MediaPlayerFactory("--quiet") }.getOrNull()
+private fun vlc() = runCatching { MediaPlayerFactory("--quiet", "--no-video") }.getOrNull()
 
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "--prueba") return test(File(args[1]))
@@ -30,10 +30,32 @@ fun main(args: Array<String>) {
     }
 }
 
+/** Reproduce hacia un archivo WAV y comprueba que haya salido audio. */
+private fun decodes(source: String, wav: File): Boolean {
+    wav.delete()
+    val factory = MediaPlayerFactory("--quiet", "--no-video", "--aout=afile", "--audiofile-file=${wav.absolutePath}")
+    val player = factory.mediaPlayers().newMediaPlayer()
+    player.media().play(source)
+    Thread.sleep(6000)
+    player.controls().stop()
+    player.release()
+    factory.release()
+    println("$source -> ${wav.length()} bytes de audio")
+    return wav.length() > 50_000
+}
+
 /** Para la compilación: comprueba VLC y la red, y saca una captura con datos de ejemplo. */
 private fun test(output: File) {
     val factory = vlc()
     println("VLC: " + (factory?.application()?.version() ?: "NO SE PUDO CARGAR"))
+    // Comprueba que los complementos incluidos alcancen para decodificar, desde disco y por HTTPS
+    val sources = listOf("FLYPI_M4A", "FLYPI_WEBM", "FLYPI_URL").mapNotNull(System::getenv)
+    val broken = sources.filterNot { decodes(it, File(output, "salida.wav")) }
+    if (broken.isNotEmpty()) {
+        println("NO SE PUDO DECODIFICAR: $broken")
+        exitProcess(1)
+    }
+    println("Decodificación correcta: ${sources.size} fuentes")
     val extractor = NewPipeMusicExtractor()
     runCatching {
         runBlocking {
@@ -75,5 +97,8 @@ private fun test(output: File) {
         window.paint(image.createGraphics())
         ImageIO.write(image, "png", File(output, "captura.png"))
     }
+    System.gc()
+    ProcessBuilder("tasklist", "/FI", "PID eq ${ProcessHandle.current().pid()}", "/FO", "CSV", "/NH")
+        .inheritIO().start().waitFor()
     exitProcess(if (factory == null) 1 else 0)
 }

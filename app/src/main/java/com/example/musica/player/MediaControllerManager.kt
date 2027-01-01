@@ -33,7 +33,6 @@ data class PlayerState(
     val isPlaying: Boolean = false,
     val playWhenReady: Boolean = false,
     val isBuffering: Boolean = false,
-    val positionMs: Long = 0,
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
@@ -47,6 +46,10 @@ class MediaControllerManager(context: Context) {
     private val executor = ContextCompat.getMainExecutor(context)
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    /** Va aparte de [state]: cambia dos veces por segundo y solo la miran las barras y la letra. */
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position.asStateFlow()
 
     private val future = MediaController.Builder(
         context.applicationContext,
@@ -77,7 +80,10 @@ class MediaControllerManager(context: Context) {
         }
         scope.launch {
             while (isActive) {
-                if (controller?.isPlaying == true) publish()
+                val player = controller
+                if (player?.isPlaying == true && _position.subscriptionCount.value > 0) {
+                    _position.value = player.currentPosition.coerceAtLeast(0)
+                }
                 delay(500)
             }
         }
@@ -197,6 +203,7 @@ class MediaControllerManager(context: Context) {
     private fun publish() {
         val player = controller ?: return
         val index = if (player.mediaItemCount == 0) -1 else player.currentMediaItemIndex
+        _position.value = player.currentPosition.coerceAtLeast(0)
         _state.value = PlayerState(
             queue = queue,
             currentIndex = index,
@@ -206,7 +213,6 @@ class MediaControllerManager(context: Context) {
                 player.playbackState != Player.STATE_ENDED &&
                 player.playbackState != Player.STATE_IDLE,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
-            positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                 ?: queue.getOrNull(index)?.let { it.durationSeconds * 1000 } ?: 0,
             shuffle = player.shuffleModeEnabled,

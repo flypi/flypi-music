@@ -55,11 +55,16 @@ internal fun Cover(url: String?, size: Dp) {
 }
 
 @Composable
-internal fun SeekBar(songUrl: String, player: PlayerState, onSeek: (Long) -> Unit) {
+internal fun SeekBar(
+    songUrl: String,
+    player: PlayerState,
+    positionMs: () -> Long,
+    onSeek: (Long) -> Unit
+) {
     // Mientras se arrastra, el slider ignora la posición del reproductor
     var dragPosition by remember(songUrl) { mutableStateOf<Float?>(null) }
     val duration = player.durationMs.coerceAtLeast(1).toFloat()
-    val position = dragPosition ?: player.positionMs.toFloat().coerceIn(0f, duration)
+    val position = dragPosition ?: positionMs().toFloat().coerceIn(0f, duration)
 
     Slider(
         value = position,

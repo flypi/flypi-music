@@ -4,6 +4,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,7 +54,7 @@ sealed interface LyricsState {
 internal fun LyricsPanel(
     state: LyricsState,
     songUrl: String,
-    positionMs: Long,
+    positionMs: () -> Long,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -96,9 +99,11 @@ internal fun LyricsPanel(
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long) {
+private fun SyncedLyrics(lines: List<LyricLine>, positionMs: () -> Long) {
     // -1 antes de la primera línea
-    val active = lines.indexOfLast { it.timeMs <= positionMs }
+    // Solo se redibuja cuando cambia de línea
+    val current by rememberUpdatedState(positionMs)
+    val active by remember(lines) { derivedStateOf { lines.indexOfLast { it.timeMs <= current() } } }
     val listState = rememberLazyListState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // La línea actual queda cerca del primer tercio del panel

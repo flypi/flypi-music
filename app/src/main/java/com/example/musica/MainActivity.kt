@@ -76,6 +76,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ui = MutableStateFlow(MusicUiState())
     val playerState = player.state
+    val position = player.position
     private val _artistPage = MutableStateFlow(ArtistPageState())
     val artistPage = _artistPage.asStateFlow()
     private val _videoPage = MutableStateFlow<VideoPageState?>(null)
@@ -304,7 +305,10 @@ class MainActivity : ComponentActivity() {
                 val equalizerCapabilities by
                     viewModel.equalizerCapabilities.collectAsStateWithLifecycle()
                 val podcasts by viewModel.podcasts.collectAsStateWithLifecycle()
+                // Se lee recién donde se dibuja, así solo esa parte se actualiza
+                val position = viewModel.position.collectAsStateWithLifecycle()
                 BasicMusicScreen(
+                    positionMs = { position.value },
                     podcasts = podcasts,
                     onSearchPodcasts = viewModel::searchPodcasts,
                     onOpenPodcast = viewModel::openPodcast,

@@ -32,6 +32,8 @@ class LibraryStore private constructor(context: Context) {
     private val _listeningStats = MutableStateFlow(loadListeningStats())
     val listeningStats: StateFlow<List<ListeningStat>> = _listeningStats.asStateFlow()
 
+    private val pendingListening = mutableMapOf<String, Pair<Song, Long>>()
+
     /** Devuelve el id creado, o null si el nombre está vacío. */
     fun createPlaylist(name: String): String? {
         val clean = name.trim()
@@ -94,10 +96,21 @@ class LibraryStore private constructor(context: Context) {
 
     fun recordListeningTime(song: Song, elapsedMs: Long) {
         if (elapsedMs <= 0) return
-        updateListeningStat(song) { it.copy(listenedMs = it.listenedMs + elapsedMs) }
+        pendingListening[song.url] = song to ((pendingListening[song.url]?.second ?: 0) + elapsedMs)
+        if (pendingListening.values.sumOf { it.second } >= LISTENING_SAVE_INTERVAL_MS) flushListeningTime()
+    }
+
+    /** Escribe el tiempo acumulado: reescribir las estadísticas cada pocos segundos gasta batería. */
+    fun flushListeningTime() {
+        val pending = pendingListening.values.toList()
+        pendingListening.clear()
+        pending.forEach { (song, ms) ->
+            updateListeningStat(song) { it.copy(listenedMs = it.listenedMs + ms) }
+        }
     }
 
     fun clearListeningStats() {
+        pendingListening.clear()
         _listeningStats.value = emptyList()
         prefs.edit().remove(KEY_LISTENING_STATS).apply()
     }
@@ -209,6 +222,7 @@ class LibraryStore private constructor(context: Context) {
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_LISTENING_STATS = "listening_stats"
         private const val MAX_HISTORY = 50
+        private const val LISTENING_SAVE_INTERVAL_MS = 60_000L
 
         @Volatile
         private var instance: LibraryStore? = null

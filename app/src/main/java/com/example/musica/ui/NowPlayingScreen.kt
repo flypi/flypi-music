@@ -72,6 +72,7 @@ internal fun NowPlayingScreen(
     onDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     lyrics: LyricsState,
+    positionMs: () -> Long,
     onLoadLyrics: (Song) -> Unit,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -149,7 +150,7 @@ internal fun NowPlayingScreen(
                     LyricsPanel(
                         state = lyrics,
                         songUrl = song.url,
-                        positionMs = player.positionMs,
+                        positionMs = positionMs,
                         onRetry = { onLoadLyrics(song) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -206,7 +207,7 @@ internal fun NowPlayingScreen(
                     player.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
-                    SeekBar(song.url, player, onSeek)
+                    SeekBar(song.url, player, positionMs, onSeek)
                     PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
                     Surface(
                         Modifier.fillMaxWidth().padding(vertical = 20.dp),

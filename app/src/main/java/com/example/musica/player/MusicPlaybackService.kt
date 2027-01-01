@@ -117,6 +117,12 @@ class MusicPlaybackService : MediaSessionService() {
         val library = LibraryStore.get(this)
         val historyRecorder = HistoryRecorder(player, library)
         player.addListener(historyRecorder)
+        // Al pausar se guarda el tiempo acumulado
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) library.flushListeningTime()
+            }
+        })
         attachEffects(player)
         scope.launch(Dispatchers.Main) {
             while (isActive) {
@@ -160,6 +166,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        LibraryStore.get(this).flushListeningTime()
         effects?.release()
         effects = null
         session?.run {
