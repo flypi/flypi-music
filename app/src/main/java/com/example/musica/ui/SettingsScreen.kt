@@ -7,6 +7,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,6 +49,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 private enum class Confirm { HISTORY, CACHE, WRAPPED }
+
+private const val DISCORD_USER = "flypi"
+private const val DISCORD_INVITE = "https://discord.gg/4gtWeN2btB"
 
 @Composable
 internal fun SettingsScreen(
@@ -95,6 +102,7 @@ internal fun SettingsScreen(
                         Text(it, color = MaterialTheme.colorScheme.primary)
                     }
                 }
+                SectionCard("Contacto") { ContactSection() }
 
                 Wordmark(
                     Modifier
@@ -176,6 +184,24 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
         Text(label, Modifier.weight(1f))
         Switch(checked, onChange)
     }
+}
+
+@Composable
+private fun ContactSection() {
+    val context = LocalContext.current
+    fun copy(text: String, message: String) {
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("Discord", text))
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+    Text("Discord: $DISCORD_USER")
+    Button(onClick = {
+        // Si no hay ninguna app que abra el enlace, se copia
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_INVITE)))
+        }.onFailure { copy(DISCORD_INVITE, "Enlace copiado") }
+    }) { Text("Unirme al servidor") }
+    OutlinedButton(onClick = { copy(DISCORD_USER, "Usuario copiado") }) { Text("Copiar usuario") }
 }
 
 @Composable

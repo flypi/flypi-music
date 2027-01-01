@@ -53,6 +53,10 @@ Bajá los archivos de la [última versión](https://github.com/flypi/flypi-music
 
 **Windows 7 o superior (64 bits):** descomprimí el `.zip` y abrí `Flypi Music.bat`. Trae Java y VLC incluidos. Doble clic reproduce; clic derecho abre las opciones. **Configurar Discord** activa Rich Presence con la Application ID pública de una aplicación de Discord.
 
+## 💬 Contacto
+
+Discord: **flypi** · [Unite al servidor](https://discord.gg/4gtWeN2btB)
+
 ## 🛠 Compilar
 
 Con JDK 17 y el SDK de Android:

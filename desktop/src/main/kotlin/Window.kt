@@ -373,9 +373,29 @@ class Window(
                 toolTipText = "Configura Rich Presence con tu Application ID pública"
                 addActionListener { configureDiscord() }
             })
+            add(JButton("Contacto").apply { addActionListener { showContact() } })
             add(theme)
         }
         add(footer, BorderLayout.SOUTH)
+    }
+
+    private fun showContact() {
+        val user = "flypi"
+        val invite = "https://discord.gg/4gtWeN2btB"
+        fun copy(text: String) = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(java.awt.datatransfer.StringSelection(text), null)
+        val options = arrayOf<Any>("Unirme al servidor", "Copiar usuario", "Cerrar")
+        val choice = JOptionPane.showOptionDialog(
+            this, "Discord: $user\n$invite", "Contacto", JOptionPane.DEFAULT_OPTION,
+            JOptionPane.PLAIN_MESSAGE, null, options, options[0]
+        )
+        if (choice == 0) {
+            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(invite)) }
+                .onFailure { copy(invite); status.text = "No se pudo abrir el navegador: enlace copiado." }
+        } else if (choice == 1) {
+            copy(user)
+            status.text = "Usuario de Discord copiado."
+        }
     }
 
     private fun center() = Card().apply {
