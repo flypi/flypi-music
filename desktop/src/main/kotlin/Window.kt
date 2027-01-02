@@ -601,7 +601,39 @@ class Window(
         })
         tabs.addTab("Cola", JScrollPane(queueList))
         tabs.addTab("Letra", JScrollPane(lyricsList))
+        add(nowPlaying(), BorderLayout.NORTH)
         add(tabs, BorderLayout.CENTER)
+    }
+
+    private val nowCover = JLabel().apply { horizontalAlignment = SwingConstants.CENTER }
+    private val nowTitle = JLabel("Nada sonando", SwingConstants.CENTER)
+    private val nowArtist = JLabel("Elegí una canción", SwingConstants.CENTER)
+
+    /** Portada grande de la canción actual, arriba de la cola y la letra. */
+    private fun nowPlaying() = JPanel(BorderLayout(0, 8)).apply {
+        isOpaque = false
+        border = BorderFactory.createEmptyBorder(8, 8, 4, 8)
+        nowTitle.putClientProperty("html.disable", true)
+        nowArtist.putClientProperty("html.disable", true)
+        nowTitle.font = nowTitle.font.deriveFont(Font.BOLD, 16f)
+        nowArtist.foreground = Color(0x8B8E97)
+        add(nowCover, BorderLayout.CENTER)
+        add(JPanel(GridLayout(0, 1, 0, 2)).apply {
+            isOpaque = false
+            add(nowTitle)
+            add(nowArtist)
+        }, BorderLayout.SOUTH)
+    }
+
+    private fun showNowPlaying(song: Song) {
+        // Se pide la portada en mayor tamaño que la de las listas
+        val url = song.thumbnailUrl?.replace(Regex("=w\\d+-h\\d+"), "=w400-h400")
+        nowCover.icon = Covers.get(url, 200) {
+            if (queue.getOrNull(index)?.url == song.url) showNowPlaying(song)
+        }
+        nowTitle.text = song.title
+        nowTitle.toolTipText = song.title
+        nowArtist.text = song.artist
     }
 
     private fun playerBar() = JPanel(BorderLayout(16, 0)).apply {
@@ -1038,6 +1070,7 @@ class Window(
                 status.text = "No se pudo reproducir: ${e.message}"
             }
         }
+        showNowPlaying(song)
         loadLyrics(song)
     }
 
@@ -1255,9 +1288,9 @@ class Window(
             icon = if (value is HomeEntry) null else Covers.get(url, coverSize, repaintList)
             iconTextGap = 12
             border = BorderFactory.createEmptyBorder(
-                if (value is HomeEntry && value.heading) 12 else 4,
+                if (value is HomeEntry && value.heading) 14 else 7,
                 10,
-                if (value is HomeEntry && value.heading) 8 else 4,
+                if (value is HomeEntry && value.heading) 8 else 7,
                 10
             )
             if (value is HomeEntry && value.heading) {
@@ -1266,8 +1299,6 @@ class Window(
             }
             if (l === list && i == hover && !selected) background = hoverColor()
             if (value is Song && value.url == queue.getOrNull(index)?.url) foreground = LIME
-            if (value is Song && value.url == queue.getOrNull(index)?.url)
-                foreground = UIManager.getColor("Component.accentColor") ?: LIME
             return this
         }
     }

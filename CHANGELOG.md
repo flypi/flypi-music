@@ -2,6 +2,8 @@
 
 ## 1.2 (desde la 1.1)
 
+PC: nuevo panel “Sonando ahora” con la portada grande y filas más espaciadas.
+
 Actualizaciones: PC avisa al abrir si hay una versión nueva en GitHub, y las dos apps tienen un botón “Buscar actualizaciones”.
 
 Letra: en Android se puede tocar una línea para saltar a esa parte, desplazarse libremente y la línea que suena se resalta más. En PC la letra es más grande, las líneas largas no se cortan y se distingue lo ya cantado.
