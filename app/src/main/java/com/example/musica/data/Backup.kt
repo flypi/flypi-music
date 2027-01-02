@@ -31,9 +31,9 @@ fun LibraryStore.importJson(text: String) {
     val lists = json.getJSONArray("playlists").let { array ->
         List(array.length()) { array.getJSONObject(it) }.map { it.getString("name") to parse(it.getJSONArray("songs")) }
     }
-    favs.asReversed().forEach { if (!isFavorite(it.url)) toggleFavorite(it) }
+    addFavorites(favs)
     lists.forEach { (name, items) ->
         val id = playlists.value.firstOrNull { it.name == name }?.id ?: createPlaylist(name)
-        if (id != null) items.forEach { addToPlaylist(id, it) }
+        if (id != null) addToPlaylist(id, items)
     }
 }

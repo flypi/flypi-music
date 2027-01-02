@@ -154,6 +154,7 @@ class MusicPlaybackService : MediaSessionService() {
     /** Al llegar a la última canción, suma parecidas a la cola. */
     private fun radio(player: ExoPlayer) = object : Player.Listener {
         private var loading = false
+        private var tried: String? = null
         private val prefs = PlaybackPrefs(this@MusicPlaybackService).prefs
         private val extractor = NewPipeMusicExtractor()
 
@@ -165,6 +166,10 @@ class MusicPlaybackService : MediaSessionService() {
             val artist = data.artist?.toString().orEmpty()
             // Los audios largos suelen ser podcasts
             if (artist.isBlank() || (data.durationMs ?: 0) > 15 * 60_000) return
+            // Un intento por canción: sin red no repite la búsqueda en cada evento
+            val id = player.currentMediaItem?.mediaId
+            if (id == tried) return
+            tried = id
             loading = true
             scope.launch(Dispatchers.Main) {
                 try {

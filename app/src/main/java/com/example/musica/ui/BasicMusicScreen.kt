@@ -122,7 +122,7 @@ fun BasicMusicScreen(
     history: List<Song>,
     listeningStats: List<ListeningStat>,
     artistPage: ArtistPageState,
-    shelves: List<com.example.musica.data.Shelf>,
+    shelves: List<com.example.musica.data.Shelf>?,
     videoPage: VideoPageState?,
     playlists: List<Playlist>,
     onCreatePlaylist: (String, Song?) -> Unit,
@@ -377,10 +377,16 @@ fun BasicMusicScreen(
                                 }
                             }
                         }
-                        if (shelves.isEmpty()) {
-                            item { Text("Buscando recomendaciones…", Modifier.padding(16.dp)) }
+                        if (shelves.isNullOrEmpty()) {
+                            item {
+                                Text(
+                                    if (shelves == null) "Buscando recomendaciones…"
+                                    else "No hay recomendaciones sin conexión.",
+                                    Modifier.padding(16.dp)
+                                )
+                            }
                         }
-                        shelves.forEach { shelf ->
+                        shelves.orEmpty().forEach { shelf ->
                             item { HomeSectionHeader(shelf.title, "Reproducir") { onSongClick(shelf.songs, 0) } }
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

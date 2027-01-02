@@ -34,7 +34,7 @@ internal fun ExtrasSection() {
     val library = remember { LibraryStore.get(context) }
     val prefs = remember { PlaybackPrefs(context).prefs }
     val scope = rememberCoroutineScope()
-    var sleep by remember { mutableStateOf(0) }
+    var sleepAt by remember { mutableStateOf(prefs.getLong("sleepAt", 0)) }
     var radio by remember { mutableStateOf(prefs.getBoolean("radio", true)) }
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -56,12 +56,15 @@ internal fun ExtrasSection() {
     Text("Temporizador para dormir")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(0, 15, 30, 60).forEach { minutes ->
-            FilterChip(sleep == minutes, {
-                sleep = minutes
+            FilterChip(minutes == 0 && sleepAt <= System.currentTimeMillis(), {
                 val at = if (minutes == 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+                sleepAt = at
                 prefs.edit().putLong("sleepAt", at).apply()
             }, { Text(if (minutes == 0) "No" else "$minutes min") })
         }
+    }
+    if (sleepAt > System.currentTimeMillis()) {
+        Text("Se pausa a las " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(sleepAt))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Switch(radio, { radio = it; prefs.edit().putBoolean("radio", it).apply() })
@@ -77,7 +80,7 @@ internal fun ExtrasSection() {
             message = try {
                 val (name, songs) = NewPipeMusicExtractor().playlist(link.trim())
                 val id = library.createPlaylist(name.ifBlank { "Playlist importada" })!!
-                songs.forEach { library.addToPlaylist(id, it) }
+                library.addToPlaylist(id, songs)
                 "Se importaron ${songs.size} canciones"
             } catch (e: CancellationException) {
                 throw e

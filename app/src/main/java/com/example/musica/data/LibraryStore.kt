@@ -49,6 +49,16 @@ class LibraryStore private constructor(context: Context) {
         if (songs.any { it.url == song.url }) songs else songs + song
     }
 
+    /** Varias a la vez: guarda una sola vez. */
+    fun addToPlaylist(playlistId: String, added: List<Song>) = updatePlaylist(playlistId) { songs ->
+        (songs + added).distinctBy { it.url }
+    }
+
+    fun addFavorites(added: List<Song>) {
+        _favorites.value = (_favorites.value + added).distinctBy { it.url }
+        save(KEY_FAVORITES, _favorites.value)
+    }
+
     fun removeFromPlaylist(playlistId: String, url: String) = updatePlaylist(playlistId) { songs ->
         songs.filterNot { it.url == url }
     }

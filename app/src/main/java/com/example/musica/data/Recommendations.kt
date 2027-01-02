@@ -3,6 +3,9 @@ package com.example.musica.data
 import com.example.musica.data.extractor.MusicExtractor
 import com.example.musica.data.extractor.Song
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 data class Shelf(val title: String, val songs: List<Song>)
 
@@ -33,8 +36,11 @@ suspend fun recommend(extractor: MusicExtractor, artists: List<String>, known: S
             .map { (title, query) -> Shelf(title, find(query).take(12)) }
             .filter { it.songs.isNotEmpty() }
     }
-    val perArtist = artists.map { artist ->
-        Shelf("Porque escuchás $artist", find("$artist mix").filter { it.url !in known }.take(12))
+    // En paralelo: tarda lo que la búsqueda más lenta y no la suma de todas
+    val perArtist = coroutineScope {
+        artists.map { artist ->
+            async { Shelf("Porque escuchás $artist", find("$artist mix").filter { it.url !in known }.take(12)) }
+        }.awaitAll()
     }.filter { it.songs.isNotEmpty() }
     // Mezcla: una de cada artista por turno
     val mix = (0 until 12).flatMap { i -> perArtist.mapNotNull { it.songs.getOrNull(i) } }

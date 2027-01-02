@@ -52,6 +52,7 @@ import com.example.musica.ui.theme.ThemeMode
 import com.example.musica.ui.theme.ThemeStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,7 +104,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         ui.copy(currentSong = state.queue.getOrNull(state.currentIndex))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MusicUiState())
 
-    private val _shelves = MutableStateFlow<List<Shelf>>(emptyList())
+    private val _shelves = MutableStateFlow<List<Shelf>?>(null)
     val shelves = _shelves.asStateFlow()
 
     init {
@@ -113,7 +114,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 topArtists(s, f, h)
             }.distinctUntilChanged().collectLatest { artists ->
                 val known = (library.history.value + library.favorites.value).mapTo(HashSet()) { it.url }
-                _shelves.value = recommend(extractor, artists, known)
+                // Sin conexión al abrir: reintenta antes de rendirse
+                for (attempt in 1..3) {
+                    val found = recommend(extractor, artists, known)
+                    _shelves.value = found
+                    if (found.isNotEmpty()) break
+                    delay(attempt * 10_000L)
+                }
             }
         }
     }

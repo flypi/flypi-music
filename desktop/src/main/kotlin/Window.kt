@@ -66,7 +66,10 @@ fun applyTheme(dark: Boolean) {
             "Slider.trackWidth" to "4", "Slider.thumbSize" to "12,12",
             "ScrollBar.width" to "8", "ScrollBar.thumbArc" to "999", "ScrollBar.track" to card,
             "List.selectionArc" to "12", "List.selectionInsets" to "2,4,2,4",
-            "TabbedPane.underlineColor" to "#1ED760", "TabbedPane.tabHeight" to "38",
+            "TabbedPane.underlineColor" to "#1ED760",
+            "Slider.trackWidth" to "4", "Slider.thumbSize" to "12,12",
+            "Slider.thumbColor" to "#1ED760", "Slider.trackValueColor" to "#1ED760",
+            "Component.focusColor" to "#1ED760", "TextComponent.arc" to "999", "TabbedPane.tabHeight" to "38",
             "PopupMenu.borderCornerRadius" to "10", "Button.margin" to "6,14,6,14"
         )
     )
@@ -197,6 +200,21 @@ private object Covers {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageIcon>?) = size > MAX_IN_MEMORY
     })
     private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val failed = ConcurrentHashMap<String, Long>()
+
+    /** Recorta al centro (sin deformar) y redondea las esquinas. */
+    private fun rounded(image: java.awt.image.BufferedImage, size: Int): ImageIcon {
+        val side = minOf(image.width, image.height)
+        val crop = image.getSubimage((image.width - side) / 2, (image.height - side) / 2, side, side)
+        val out = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = out.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.fillRoundRect(0, 0, size, size, 10, 10)
+        g.composite = java.awt.AlphaComposite.SrcIn
+        g.drawImage(crop.getScaledInstance(size, size, Image.SCALE_SMOOTH), 0, 0, null)
+        g.dispose()
+        return ImageIcon(out)
+    }
     private val pool = Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
     private val folder = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "FlypiMusic/portadas")
 
@@ -214,22 +232,26 @@ private object Covers {
         if (url == null) return Placeholder(size)
         val key = "$size $url"
         cache[key]?.let { return it }
-        if (pending.add(key)) pool.execute {
-            runCatching {
-                val image = ImageIO.read(file(url))
-                cache[key] = ImageIcon(image.getScaledInstance(size, size, Image.SCALE_SMOOTH))
-                pending.remove(key)
+        // Si falló hace poco no se insiste en cada repintado
+        val recent = failed[key]?.let { System.currentTimeMillis() - it < 60_000 } == true
+        if (!recent && pending.add(key)) pool.execute {
+            try {
+                cache[key] = rounded(file(url), size)
                 SwingUtilities.invokeLater(onReady)
+            } catch (e: Exception) {
+                failed[key] = System.currentTimeMillis()
+            } finally {
+                pending.remove(key)
             }
         }
         return Placeholder(size)
     }
 
     /** La portada en disco; si falta o está dañada, se baja. */
-    private fun file(url: String): File {
+    private fun file(url: String): java.awt.image.BufferedImage {
         val name = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
         val file = File(folder, name)
-        if (file.length() > 0 && runCatching { ImageIO.read(file) != null }.getOrDefault(false)) return file
+        if (file.length() > 0) runCatching { ImageIO.read(file) }.getOrNull()?.let { return it }
         folder.mkdirs()
         val connection = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
         val temp = File.createTempFile("portada", null, folder)
@@ -239,7 +261,7 @@ private object Covers {
         } finally {
             temp.delete()
         }
-        return file
+        return ImageIO.read(file) ?: error("Portada ilegible")
     }
 
     private class Placeholder(private val size: Int) : Icon {
