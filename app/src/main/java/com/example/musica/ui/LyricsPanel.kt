@@ -1,5 +1,11 @@
 package com.example.musica.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +62,7 @@ internal fun LyricsPanel(
     songUrl: String,
     positionMs: () -> Long,
     onRetry: () -> Unit,
+    onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -91,7 +98,7 @@ internal fun LyricsPanel(
                             lineHeight = 34.sp
                         )
                     } else {
-                        SyncedLyrics(lyrics.lines, positionMs)
+                        SyncedLyrics(lyrics.lines, positionMs, onSeek)
                     }
             }
         }
@@ -99,42 +106,60 @@ internal fun LyricsPanel(
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LyricLine>, positionMs: () -> Long) {
+private fun SyncedLyrics(lines: List<LyricLine>, positionMs: () -> Long, onSeek: (Long) -> Unit) {
     // -1 antes de la primera línea
     // Solo se redibuja cuando cambia de línea
     val current by rememberUpdatedState(positionMs)
     val active by remember(lines) { derivedStateOf { lines.indexOfLast { it.timeMs <= current() } } }
     val listState = rememberLazyListState()
+    // Al desplazarse a mano la letra deja de seguir a la canción
+    var following by remember(lines) { mutableStateOf(true) }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) following = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // La línea actual queda cerca del primer tercio del panel
         val offset = with(LocalDensity.current) { (maxHeight / 3).roundToPx() }
-        LaunchedEffect(lines, active, offset) {
-            listState.animateScrollToItem(active.coerceAtLeast(0), -offset)
+        LaunchedEffect(lines, active, offset, following) {
+            if (following) listState.animateScrollToItem(active.coerceAtLeast(0), -offset)
         }
+        val colors = MaterialTheme.colorScheme
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(lines) { index, line ->
-                val colors = MaterialTheme.colorScheme
                 val color by animateColorAsState(
                     when {
                         index == active -> colors.primary
-                        index < active -> colors.onSurface.copy(alpha = 0.35f)
-                        else -> colors.onSurface.copy(alpha = 0.65f)
+                        index < active -> colors.onSurface.copy(alpha = 0.4f)
+                        else -> colors.onSurface.copy(alpha = 0.7f)
                     },
                     label = "lyricColor"
                 )
                 Text(
                     line.text.ifEmpty { "♪" },
-                    Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.headlineSmall,
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        // La línea que suena lleva fondo propio
+                        .background(if (index == active) colors.surface.copy(alpha = 0.7f) else Color.Transparent)
+                        .clickable {
+                            onSeek(line.timeMs)
+                            following = true
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    style = if (index == active) MaterialTheme.typography.headlineMedium
+                    else MaterialTheme.typography.headlineSmall,
                     fontWeight = if (index == active) FontWeight.ExtraBold else FontWeight.SemiBold,
                     color = color
                 )
             }
         }
+        if (!following) Button(
+            onClick = { following = true },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+        ) { Text("Volver a lo que suena") }
     }
 }

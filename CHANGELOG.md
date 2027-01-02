@@ -2,6 +2,8 @@
 
 ## 1.2 (desde la 1.1)
 
+Letra: en Android se puede tocar una línea para saltar a esa parte, desplazarse libremente y la línea que suena se resalta más. En PC la letra es más grande, las líneas largas no se cortan y se distingue lo ya cantado.
+
 Incluye correcciones: portadas de PC, página de artista de PC al cambiar rápido, radio automática y playlist de más escuchadas.
 
 ### PC

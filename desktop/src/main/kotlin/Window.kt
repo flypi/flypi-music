@@ -547,25 +547,34 @@ class Window(
     }
 
     private fun side() = Card().apply {
-        preferredSize = Dimension(290, 0)
+        preferredSize = Dimension(330, 0)
         val tabs = JTabbedPane()
         queueList.fixedCellHeight = 52
         queueList.cellRenderer = SongRenderer(40) { queueList.repaint() }
-        lyricsList.cellRenderer = object : DefaultListCellRenderer() {
-            override fun getListCellRendererComponent(
-                l: JList<*>?, value: Any?, i: Int, selected: Boolean, focus: Boolean
-            ): Component {
-                super.getListCellRendererComponent(l, "", i, false, false)
-                putClientProperty("html.disable", true)
-                text = value.toString().ifEmpty { "♪" }
-                toolTipText = value.toString()
-                val current = i == activeLine
-                font = font.deriveFont(if (current) Font.BOLD else Font.PLAIN, if (current) 17f else 15f)
-                if (current) foreground = UIManager.getColor("Component.accentColor") ?: LIME
-                border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
-                return this
+        // Un área de texto permite que las líneas largas sigan abajo en vez de cortarse
+        val area = javax.swing.JTextArea().apply { lineWrap = true; wrapStyleWord = true }
+        lyricsList.cellRenderer = javax.swing.ListCellRenderer<String> { l, value, i, _, _ ->
+            val current = i == activeLine
+            area.text = value.ifEmpty { "♪" }
+            area.font = l.font.deriveFont(Font.BOLD, if (current) 22f else 17f)
+            area.foreground = when {
+                current -> LIME
+                i < activeLine -> Color(128, 128, 128)
+                else -> l.foreground
             }
+            area.background = l.background
+            area.border = BorderFactory.createEmptyBorder(9, 14, 9, 14)
+            area.setSize(maxOf(l.width, 200), Short.MAX_VALUE.toInt())
+            area
         }
+        lyricsList.fixedCellWidth = 10
+        lyricsList.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent?) {
+                // Al cambiar el ancho hay que volver a medir cada línea
+                lyricsList.fixedCellHeight = 1
+                lyricsList.fixedCellHeight = -1
+            }
+        })
         tabs.addTab("Cola", JScrollPane(queueList))
         tabs.addTab("Letra", JScrollPane(lyricsList))
         add(tabs, BorderLayout.CENTER)
@@ -1185,7 +1194,11 @@ class Window(
         // Recalcula la altura: la línea actual usa una letra más grande
         lyricsList.fixedCellHeight = 1
         lyricsList.fixedCellHeight = -1
-        if (line >= 0) lyricsList.ensureIndexIsVisible((line + 4).coerceAtMost(lyricsModel.size - 1))
+        if (line >= 0) lyricsList.getCellBounds(line, line)?.let { cell ->
+            // La línea que suena queda hacia el primer tercio
+            val height = lyricsList.visibleRect.height
+            lyricsList.scrollRectToVisible(java.awt.Rectangle(0, maxOf(0, cell.y - height / 3), 1, height))
+        }
         lyricsList.repaint()
     }
 

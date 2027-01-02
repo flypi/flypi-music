@@ -163,6 +163,7 @@ internal fun NowPlayingScreen(
                         songUrl = song.url,
                         positionMs = positionMs,
                         onRetry = { onLoadLyrics(song) },
+                        onSeek = onSeek,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp)
