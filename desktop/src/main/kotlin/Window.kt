@@ -605,9 +605,9 @@ class Window(
         add(tabs, BorderLayout.CENTER)
     }
 
-    private val nowCover = JLabel().apply { horizontalAlignment = SwingConstants.CENTER }
-    private val nowTitle = JLabel("Nada sonando", SwingConstants.CENTER)
-    private val nowArtist = JLabel("Elegí una canción", SwingConstants.CENTER)
+    private val nowCover by lazy { JLabel().apply { horizontalAlignment = SwingConstants.CENTER } }
+    private val nowTitle by lazy { JLabel("Nada sonando", SwingConstants.CENTER) }
+    private val nowArtist by lazy { JLabel("Elegí una canción", SwingConstants.CENTER) }
 
     /** Portada grande de la canción actual, arriba de la cola y la letra. */
     private fun nowPlaying() = JPanel(BorderLayout(0, 8)).apply {
