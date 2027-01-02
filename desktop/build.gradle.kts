@@ -9,6 +9,7 @@ sourceSets.main {
     kotlin.include(
         "**/Main.kt",
         "**/Window.kt",
+        "**/DesktopUpdates.kt",
         "**/Core.kt",
         "**/MusicExtractor.kt",
         "**/LyricsMatching.kt",
