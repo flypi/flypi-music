@@ -318,6 +318,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.musica.data.CrashLog.install(this)
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val dark = when (themeMode) {

@@ -175,7 +175,8 @@ class MusicPlaybackService : MediaSessionService() {
                 try {
                     val found = extractor.search("$artist mix")
                     val queued = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toSet()
-                    val more = found.filter { it.url !in queued }.distinctBy { it.url }.take(10).map {
+                    val blocked = com.example.musica.data.Blocked.all(this@MusicPlaybackService)
+                    val more = found.filter { it.url !in queued && it.artist.trim().lowercase() !in blocked }.distinctBy { it.url }.take(10).map {
                         MediaItem.Builder().setMediaId(it.url).setUri(it.url).setMediaMetadata(
                             MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist)
                                 .setArtworkUri(it.thumbnailUrl?.let(Uri::parse))

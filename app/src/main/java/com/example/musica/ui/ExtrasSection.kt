@@ -90,5 +90,9 @@ internal fun ExtrasSection() {
             busy = false
         }
     }) { Text("Importar playlist") }
+    OutlinedButton(onClick = {
+        com.example.musica.data.Blocked.clear(context)
+        message = "Ya no hay artistas bloqueados"
+    }) { Text("Quitar artistas bloqueados") }
     message?.let { Text(it) }
 }

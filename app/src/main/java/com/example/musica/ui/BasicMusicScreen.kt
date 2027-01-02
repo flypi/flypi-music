@@ -215,6 +215,7 @@ fun BasicMusicScreen(
         // Lo más nuevo primero
         Tab.DOWNLOADS -> downloads.values.map { it.song }.asReversed()
     }
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
     var filter by rememberSaveable(tab, openId) { mutableStateOf("") }
     val filterable = (tab == Tab.FAVORITES || open != null) && !reordering
     val songs = if (!filterable || filter.isBlank()) allSongs else allSongs.filter {
@@ -386,7 +387,9 @@ fun BasicMusicScreen(
                                 )
                             }
                         }
-                        shelves.orEmpty().forEach { shelf ->
+                        val blocked = com.example.musica.data.Blocked.all(homeContext)
+                        shelves.orEmpty().map { it.copy(songs = it.songs.filter { s -> s.artist.trim().lowercase() !in blocked }) }
+                            .filter { it.songs.isNotEmpty() }.forEach { shelf ->
                             item { HomeSectionHeader(shelf.title, "Reproducir") { onSongClick(shelf.songs, 0) } }
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -562,6 +565,13 @@ fun BasicMusicScreen(
                                     MenuItem("Agregar a la cola", Icons.PlaylistAdd) {
                                         close()
                                         onEnqueue(song, false)
+                                    }
+                                    MenuItem("No recomendar este artista", Icons.More) {
+                                        close()
+                                        com.example.musica.data.Blocked.add(context, song.artist)
+                                        android.widget.Toast.makeText(
+                                            context, "No aparecerá en el Inicio ni en la radio", android.widget.Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                     MenuItem("Compartir", Icons.More) {
                                         close()

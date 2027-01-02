@@ -352,6 +352,19 @@ class Window(
         minimumSize = Dimension(940, 560)
         setSize(1100, 680)
         setLocationRelativeTo(null)
+        // Recuerda tamaño y posición, si la posición sigue dentro de la pantalla
+        val place = java.util.prefs.Preferences.userRoot().node("flypi-music")
+        val saved = java.awt.Rectangle(
+            place.getInt("x", x), place.getInt("y", y), place.getInt("w", width), place.getInt("h", height)
+        )
+        val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        if (screen.contains(saved.x + 40, saved.y + 20)) bounds = saved
+        addWindowListener(object : java.awt.event.WindowAdapter() {
+            override fun windowClosing(e: java.awt.event.WindowEvent?) {
+                if (extendedState != NORMAL) return
+                place.putInt("x", x); place.putInt("y", y); place.putInt("w", width); place.putInt("h", height)
+            }
+        })
 
         contentPane = object : JPanel(BorderLayout(10, 10)) {
             override fun paintComponent(g: Graphics) { g.color = frameColor(); g.fillRect(0, 0, width, height) }
@@ -474,7 +487,7 @@ class Window(
         val invite = "https://discord.gg/4gtWeN2btB"
         fun copy(text: String) = java.awt.Toolkit.getDefaultToolkit().systemClipboard
             .setContents(java.awt.datatransfer.StringSelection(text), null)
-        val options = arrayOf<Any>("Unirme al servidor", "Copiar usuario", "Cerrar")
+        val options = arrayOf<Any>("Unirme al servidor", "Copiar usuario", "Reportar un error", "Cerrar")
         val choice = JOptionPane.showOptionDialog(
             this, "Discord: $user\n$invite", "Contacto", JOptionPane.DEFAULT_OPTION,
             JOptionPane.PLAIN_MESSAGE, null, options, options[0]
@@ -482,6 +495,10 @@ class Window(
         if (choice == 0) {
             runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(invite)) }
                 .onFailure { copy(invite); status.text = "No se pudo abrir el navegador: enlace copiado." }
+        } else if (choice == 2) {
+            copy("Flypi Music PC · ${System.getProperty("os.name")} · Java ${System.getProperty("java.version")}\nQué pasó: ")
+            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(invite)) }
+            status.text = "Datos copiados: pegalos en el servidor y contá qué pasó."
         } else if (choice == 1) {
             copy(user)
             status.text = "Usuario de Discord copiado."
@@ -718,6 +735,15 @@ class Window(
             }
             is Song -> {
                 item("Ver página del artista") { openArtist(value) }
+                item("Copiar enlace") {
+                    java.awt.Toolkit.getDefaultToolkit().systemClipboard
+                        .setContents(java.awt.datatransfer.StringSelection(value.url), null)
+                    status.text = "Enlace copiado."
+                }
+                if (queue.isNotEmpty()) item("Guardar la cola como playlist") {
+                    val songs = queue.distinctBy { it.url }
+                    newPlaylist()?.let { it.songs.addAll(songs.filter { s -> it.songs.none { old -> old.url == s.url } }); library.save(); refresh() }
+                }
                 item(if (library.isFavorite(value)) "Quitar de favoritos" else "Agregar a favoritos") {
                     library.toggleFavorite(value); refresh()
                 }

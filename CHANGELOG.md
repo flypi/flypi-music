@@ -13,9 +13,16 @@
 8. Portadas recortadas sin deformarse y con esquinas redondeadas.
 9. Barras de avance y volumen más finas, en verde, y buscador redondeado.
 10. Las portadas que fallan se vuelven a intentar, y cargan con menos trabajo.
+11. Clic derecho: copiar enlace y guardar la cola como playlist.
+12. La ventana recuerda su tamaño y posición.
+13. Reportar un error desde Contacto.
+14. Botón “Escuchar en YouTube” en la presencia de Discord.
 
 ### Android
-11. El Inicio carga las recomendaciones más rápido y ya no queda cargando para siempre sin conexión.
-12. Importar playlists y respaldos grandes es más rápido.
-13. El temporizador muestra a qué hora va a pausar.
-14. La radio automática ya no repite búsquedas cuando falla.
+15. El Inicio carga las recomendaciones más rápido y ya no queda cargando para siempre sin conexión.
+16. Importar playlists y respaldos grandes es más rápido.
+17. El temporizador muestra a qué hora va a pausar.
+18. La radio automática ya no repite búsquedas cuando falla.
+19. Guardar la cola como playlist desde el reproductor.
+20. Bloquear artistas para el Inicio y la radio.
+21. Reportar un error desde Contacto, con el detalle del último cierre.

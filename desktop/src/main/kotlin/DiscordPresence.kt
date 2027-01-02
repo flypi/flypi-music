@@ -111,6 +111,14 @@ private class RpcConnection private constructor(
                 .put("state", it.artist.take(MAX_ACTIVITY_TEXT))
                 .put("type", ACTIVITY_LISTENING)
                 .put("instance", false)
+                .apply {
+                    // Lo ven los demás en tu perfil, no vos
+                    if (it.url.startsWith("https://")) put(
+                        "buttons", org.json.JSONArray().put(
+                            JSONObject().put("label", "Escuchar en YouTube").put("url", it.url)
+                        )
+                    )
+                }
         }
         val nonce = UUID.randomUUID().toString()
         val command = JSONObject()

@@ -203,6 +203,10 @@ private fun ContactSection() {
         }.onFailure { copy(DISCORD_INVITE, "Enlace copiado") }
     }) { Text("Unirme al servidor") }
     OutlinedButton(onClick = { copy(DISCORD_USER, "Usuario copiado") }) { Text("Copiar usuario") }
+    OutlinedButton(onClick = {
+        copy(com.example.musica.data.CrashLog.report(context), "Datos copiados: pegalos en el servidor")
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_INVITE))) }
+    }) { Text("Reportar un error") }
 }
 
 @Composable
