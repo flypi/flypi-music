@@ -26,3 +26,6 @@
 19. Guardar la cola como playlist desde el reproductor.
 20. Bloquear artistas para el Inicio y la radio.
 21. Reportar un error desde Contacto, con el detalle del último cierre.
+22. Modo auto con botones grandes y pantalla encendida.
+23. Accesos directos a Favoritos y Buscar al mantener apretado el ícono.
+24. Crear una playlist con las canciones más escuchadas.

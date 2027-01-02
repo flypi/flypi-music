@@ -166,7 +166,9 @@ fun BasicMusicScreen(
 ) {
     var podcastMode by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // Los accesos directos del ícono indican en qué pestaña abrir
+    val start = (androidx.compose.ui.platform.LocalContext.current as? android.app.Activity)?.intent?.getStringExtra("tab")
+    var tab by rememberSaveable { mutableStateOf(Tab.values().firstOrNull { it.name == start } ?: Tab.HOME) }
     val focus = LocalFocusManager.current
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var songToAdd by remember { mutableStateOf<Song?>(null) }

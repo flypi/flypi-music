@@ -91,6 +91,8 @@ internal fun NowPlayingScreen(
     val context = LocalContext.current
     val next by rememberUpdatedState(onNext)
     val previous by rememberUpdatedState(onPrevious)
+    var carMode by rememberSaveable { mutableStateOf(false) }
+    if (carMode) CarMode(song, player.isPlaying, onPrevious, onPlayPause, onNext) { carMode = false }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var artworkColor by remember(song.thumbnailUrl) { mutableStateOf<Color?>(null) }
     // Vuelve a buscar si cambia la canción con la letra abierta
@@ -238,6 +240,9 @@ internal fun NowPlayingScreen(
                     }
                     SeekBar(song.url, player, positionMs, onSeek)
                     PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
+                    TextButton(onClick = { carMode = true }, modifier = Modifier.align(Alignment.End)) {
+                        Text("Modo auto")
+                    }
                     if (player.queue.isNotEmpty()) TextButton(
                         onClick = {
                             val library = com.example.musica.data.LibraryStore.get(context)
@@ -396,3 +401,45 @@ private fun QueueRow(
 /** Pide a Google una portada más grande; las demás URLs quedan igual. */
 private fun largeCoverUrl(url: String?): String? =
     url?.replace(Regex("=w\\d+-h\\d+"), "=w720-h720")
+
+/** Controles gigantes y pantalla siempre encendida. */
+@Composable
+private fun CarMode(
+    song: Song,
+    playing: Boolean,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(view) {
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = false }
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)
+            ) {
+                Text(song.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2)
+                Text(song.artist, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                val big = Modifier.fillMaxWidth().weight(1f)
+                androidx.compose.material3.Button(onPlayPause, big) {
+                    Text(if (playing) "Pausa" else "Reproducir", style = MaterialTheme.typography.headlineLarge)
+                }
+                androidx.compose.material3.Button(onNext, big) {
+                    Text("Siguiente", style = MaterialTheme.typography.headlineLarge)
+                }
+                androidx.compose.material3.OutlinedButton(onPrevious, big) {
+                    Text("Anterior", style = MaterialTheme.typography.headlineMedium)
+                }
+                TextButton(onClick = onClose) { Text("Salir del modo auto") }
+            }
+        }
+    }
+}

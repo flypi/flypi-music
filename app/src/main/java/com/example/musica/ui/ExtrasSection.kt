@@ -94,5 +94,17 @@ internal fun ExtrasSection() {
         com.example.musica.data.Blocked.clear(context)
         message = "Ya no hay artistas bloqueados"
     }) { Text("Quitar artistas bloqueados") }
+    OutlinedButton(onClick = {
+        val known = (library.history.value + library.favorites.value).associateBy { it.url }
+        val top = library.listeningStats.value.sortedByDescending { it.plays }.distinctBy { it.url }.take(30)
+            .map { known[it.url] ?: com.example.musica.data.extractor.Song(it.url, it.title, it.artist, 0, null) }
+        message = if (top.isEmpty()) "Todavía no hay canciones escuchadas" else {
+            val name = "Más escuchadas " + java.text.SimpleDateFormat("d/M", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val id = library.playlists.value.firstOrNull { it.name == name }?.id ?: library.createPlaylist(name)
+            if (id != null) library.addToPlaylist(id, top)
+            "Creada: $name"
+        }
+    }) { Text("Crear playlist de más escuchadas") }
     message?.let { Text(it) }
 }

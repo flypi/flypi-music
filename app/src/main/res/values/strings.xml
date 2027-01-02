@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Flypi Music</string>
+    <string name="atajo_favoritos">Favoritos</string>
+    <string name="atajo_buscar">Buscar</string>
 </resources>

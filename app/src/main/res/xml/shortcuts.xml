@@ -1,0 +1,14 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="atajo_favoritos" android:shortcutShortLabel="@string/atajo_favoritos">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.flypimusic.music"
+            android:targetClass="com.example.musica.MainActivity">
+            <extra android:name="tab" android:value="FAVORITES" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="atajo_buscar" android:shortcutShortLabel="@string/atajo_buscar">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.flypimusic.music"
+            android:targetClass="com.example.musica.MainActivity">
+            <extra android:name="tab" android:value="SEARCH" />
+        </intent>
+    </shortcut>
+</shortcuts>
