@@ -238,12 +238,12 @@ internal fun NowPlayingScreen(
                     }
                     SeekBar(song.url, player, positionMs, onSeek)
                     PlaybackControls(player, onShuffle, onPrevious, onPlayPause, onNext, onRepeat)
-                    if (queue.isNotEmpty()) TextButton(
+                    if (player.queue.isNotEmpty()) TextButton(
                         onClick = {
                             val library = com.example.musica.data.LibraryStore.get(context)
                             val name = "Cola " + java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date())
-                            library.createPlaylist(name)?.let { library.addToPlaylist(it, queue) }
+                            library.createPlaylist(name)?.let { library.addToPlaylist(it, player.queue) }
                             android.widget.Toast.makeText(context, "Guardada como $name", android.widget.Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.align(Alignment.End)
