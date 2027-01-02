@@ -375,6 +375,7 @@ class Window(
         add(side(), BorderLayout.EAST)
         add(playerBar(), BorderLayout.SOUTH)
         shortcuts()
+        checkUpdates(manual = false)
         if (library.discordApplicationId.isNotBlank()) {
             discord.configure(library.discordApplicationId)
         }
@@ -447,6 +448,7 @@ class Window(
         option("Importar del celular") { importBackup() }
         option("Configurar Discord") { configureDiscord() }
         option("Contacto") { showContact() }
+        option("Buscar actualizaciones") { checkUpdates(manual = true) }
         val footer = JPanel(GridLayout(0, 1, 0, 6)).apply {
             isOpaque = false
             add(discordStatus)
@@ -472,6 +474,28 @@ class Window(
             else if (e.keyCode == java.awt.event.KeyEvent.VK_SPACE && focus !is javax.swing.AbstractButton) {
                 toggle(); true
             } else false
+        }
+    }
+
+    /** Al abrir solo avisa si hay algo nuevo; desde el menú informa siempre. */
+    private fun checkUpdates(manual: Boolean) {
+        if (manual) status.text = "Buscando actualizaciones…"
+        scope.launch {
+            val release = withContext(Dispatchers.IO) { runCatching { latestRelease() }.getOrNull() }
+            if (release == null) {
+                if (manual) status.text = "No se pudo consultar GitHub."
+            } else if (!release.isNewer()) {
+                if (manual) status.text = "Ya tenés la última versión ($appVersion)."
+            } else {
+                val answer = JOptionPane.showConfirmDialog(
+                    this@Window, "Hay una versión nueva: ${release.version}. ¿Abrir la descarga?",
+                    "Actualización", JOptionPane.YES_NO_OPTION
+                )
+                if (answer == JOptionPane.YES_OPTION) {
+                    runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(release.url)) }
+                        .onFailure { status.text = "Descargala en ${release.url}" }
+                }
+            }
         }
     }
 

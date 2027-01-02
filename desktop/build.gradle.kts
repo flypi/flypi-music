@@ -32,3 +32,16 @@ dependencies {
 }
 
 application { mainClass.set("flypi.MainKt") }
+
+// Escribe version.txt con la misma versión que la app de Android
+val versionFile by tasks.registering {
+    val source = file("../app/build.gradle.kts")
+    val out = layout.buildDirectory.dir("version")
+    inputs.file(source)
+    outputs.dir(out)
+    doLast {
+        val version = Regex("versionName = \"([^\"]+)\"").find(source.readText())!!.groupValues[1]
+        out.get().asFile.resolve("version.txt").writeText(version)
+    }
+}
+sourceSets.main { resources.srcDir(versionFile) }

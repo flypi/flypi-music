@@ -109,5 +109,23 @@ internal fun ExtrasSection() {
             "Creada: $name"
         }
     }) { Text("Crear playlist de más escuchadas") }
+    OutlinedButton(onClick = {
+        message = "Buscando actualizaciones…"
+        scope.launch {
+            val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+            val result = com.example.musica.data.checkUpdate(version)
+            val url = result?.url
+            message = when {
+                result == null -> "No se pudo consultar GitHub"
+                url == null -> "Ya tenés la última versión ($version)"
+                else -> "Hay una versión nueva: ${result.latest}"
+            }
+            if (url != null) runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                )
+            }
+        }
+    }) { Text("Buscar actualizaciones") }
     message?.let { Text(it) }
 }

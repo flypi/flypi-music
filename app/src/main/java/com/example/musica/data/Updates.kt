@@ -16,14 +16,21 @@ private fun newer(latest: String, current: String): Boolean {
     return false
 }
 
-/** Dirección de la release más nueva, o null si no hay o no se pudo consultar. */
-suspend fun findUpdate(current: String): String? = withContext(Dispatchers.IO) {
+/** Resultado de consultar GitHub. [url] es null si ya se tiene la última. */
+data class UpdateCheck(val url: String?, val latest: String)
+
+/** Devuelve null si no se pudo consultar. */
+suspend fun checkUpdate(current: String): UpdateCheck? = withContext(Dispatchers.IO) {
     runCatching {
         val connection = URL("https://api.github.com/repos/flypi/flypi-music/releases/latest")
             .openConnection() as HttpURLConnection
         connection.connectTimeout = 8000
         connection.readTimeout = 8000
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        json.getString("html_url").takeIf { newer(json.getString("tag_name").removePrefix("v"), current) }
+        val latest = json.getString("tag_name").removePrefix("v")
+        UpdateCheck(json.getString("html_url").takeIf { newer(latest, current) }, latest)
     }.getOrNull()
 }
+
+/** Dirección de la release más nueva, o null si no hay o no se pudo consultar. */
+suspend fun findUpdate(current: String): String? = checkUpdate(current)?.url
