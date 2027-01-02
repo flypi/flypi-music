@@ -47,12 +47,12 @@ private val LIME = Color(0x1ED760)
 private val INK = Color(0x121212)
 
 private var darkMode = true
-private fun frameColor() = if (darkMode) Color(0x090A0C) else Color(0xF1F2EC)
+private fun frameColor() = if (darkMode) Color(0x000000) else Color(0xEDEDED)
 private fun hoverColor() = if (darkMode) Color(0x26272B) else Color(0xE7E9DF)
 
 fun applyTheme(dark: Boolean) {
     darkMode = dark
-    val card = if (dark) "#121214" else "#FFFFFF"
+    val card = if (dark) "#121212" else "#FFFFFF"
     FlatLaf.setGlobalExtraDefaults(
         mapOf(
             "@accentColor" to if (dark) "#1ED760" else "#1ED760",
@@ -64,20 +64,55 @@ fun applyTheme(dark: Boolean) {
             "Component.arc" to "999", "Button.arc" to "999", "TextComponent.arc" to "999",
             "Component.focusWidth" to "0", "ScrollPane.border" to "0,0,0,0",
             "Slider.trackWidth" to "4", "Slider.thumbSize" to "12,12",
-            "ScrollBar.width" to "10", "ScrollBar.thumbArc" to "999"
+            "ScrollBar.width" to "8", "ScrollBar.thumbArc" to "999", "ScrollBar.track" to card,
+            "List.selectionArc" to "12", "List.selectionInsets" to "2,4,2,4",
+            "TabbedPane.underlineColor" to "#1ED760", "TabbedPane.tabHeight" to "38",
+            "PopupMenu.borderCornerRadius" to "10", "Button.margin" to "6,14,6,14"
         )
     )
     if (dark) FlatDarkLaf.setup() else FlatLightLaf.setup()
 }
 
 /** Panel con esquinas redondeadas sobre el fondo de la ventana. */
-private class Card : JPanel(BorderLayout(0, 10)) {
+private class Card(private val tinted: Boolean = false) : JPanel(BorderLayout(0, 10)) {
     init { isOpaque = false; border = BorderFactory.createEmptyBorder(16, 16, 16, 16) }
     override fun paintComponent(g: Graphics) {
         val g2 = g.create() as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g2.color = UIManager.getColor("Panel.background")
         g2.fillRoundRect(0, 0, width, height, 16, 16)
+        if (tinted) {
+            g2.paint = java.awt.GradientPaint(0f, 0f, Color(30, 215, 96, 80), 0f, 220f, Color(30, 215, 96, 0))
+            g2.fillRoundRect(0, 0, width, minOf(height, 220), 16, 16)
+        }
+        g2.dispose()
+    }
+}
+
+/** Íconos de línea para la barra lateral. */
+private class NavIcon(private val name: String) : Icon {
+    override fun getIconWidth() = 20
+    override fun getIconHeight() = 20
+    override fun paintIcon(c: Component, g: Graphics, x: Int, y: Int) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.translate(x, y)
+        val selected = (c as? JToggleButton)?.isSelected == true
+        g2.color = if (selected) LIME else c.foreground
+        g2.stroke = java.awt.BasicStroke(1.8f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
+        fun line(a: Int, b: Int, d: Int, e: Int) = g2.drawLine(a, b, d, e)
+        when (name) {
+            "Inicio" -> { line(2, 9, 10, 2); line(10, 2, 18, 9); g2.drawRect(4, 9, 12, 9) }
+            "Buscar" -> { g2.drawOval(3, 3, 11, 11); line(13, 13, 17, 17) }
+            "Podcasts" -> { g2.drawRoundRect(7, 2, 6, 11, 6, 6); g2.drawArc(4, 5, 12, 11, 180, 180); line(10, 16, 10, 18) }
+            "Favoritos" -> {
+                g2.drawArc(2, 4, 8, 8, 0, 225); g2.drawArc(10, 4, 8, 8, -45, 225)
+                line(3, 11, 10, 17); line(17, 11, 10, 17)
+            }
+            "Historial" -> { g2.drawOval(2, 2, 16, 16); line(10, 6, 10, 10); line(10, 10, 13, 12) }
+            "Playlists" -> { line(3, 5, 17, 5); line(3, 10, 17, 10); line(3, 15, 11, 15) }
+            else -> { line(4, 17, 4, 11); line(10, 17, 10, 4); line(16, 17, 16, 8) }
+        }
         g2.dispose()
     }
 }
@@ -88,11 +123,11 @@ private class RoundButton(icon: Icon) : JButton(icon) {
         isContentAreaFilled = false; isBorderPainted = false; isFocusPainted = false
         preferredSize = Dimension(40, 40)
     }
-    override fun getForeground(): Color = if (darkMode) INK else Color.WHITE
+    override fun getForeground(): Color = INK
     override fun paintComponent(g: Graphics) {
         val g2 = g.create() as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g2.color = if (darkMode) Color.WHITE else INK
+        g2.color = LIME
         g2.fillOval((width - 38) / 2, (height - 38) / 2, 38, 38)
         g2.dispose()
         icon.paintIcon(this, g, (width - icon.iconWidth) / 2, (height - icon.iconHeight) / 2)
@@ -303,6 +338,7 @@ class Window(
         add(center(), BorderLayout.CENTER)
         add(side(), BorderLayout.EAST)
         add(playerBar(), BorderLayout.SOUTH)
+        shortcuts()
         if (library.discordApplicationId.isNotBlank()) {
             discord.configure(library.discordApplicationId)
         }
@@ -330,6 +366,9 @@ class Window(
         for (name in listOf("Inicio", "Buscar", "Podcasts", "Favoritos", "Historial", "Playlists", "Wrapped")) {
             val button = JToggleButton(name, name == "Inicio")
             button.horizontalAlignment = SwingConstants.LEFT
+            button.icon = NavIcon(name)
+            button.iconTextGap = 14
+            button.preferredSize = Dimension(0, 38)
             button.putClientProperty("JButton.buttonType", "toolBarButton")
             button.font = button.font.deriveFont(Font.BOLD, 14f)
             button.addActionListener { openPlaylist = null; show(name) }
@@ -358,26 +397,46 @@ class Window(
             add(libraryHeading, BorderLayout.NORTH)
             add(JScrollPane(libraryList), BorderLayout.CENTER)
         }, BorderLayout.CENTER)
-        val theme = JButton("Cambiar tema")
-        theme.addActionListener {
+        val menu = javax.swing.JPopupMenu()
+        fun option(text: String, action: () -> Unit) =
+            menu.add(javax.swing.JMenuItem(text).apply { addActionListener { action() } })
+        option("Cambiar tema") {
             library.dark = !library.dark
             library.save()
             applyTheme(library.dark)
             FlatLaf.updateUI()
+            javax.swing.SwingUtilities.updateComponentTreeUI(menu)
             paintLogo()
         }
+        option("Importar del celular") { importBackup() }
+        option("Configurar Discord") { configureDiscord() }
+        option("Contacto") { showContact() }
         val footer = JPanel(GridLayout(0, 1, 0, 6)).apply {
             isOpaque = false
             add(discordStatus)
-            add(JButton("Configurar Discord").apply {
-                toolTipText = "Configura Rich Presence con tu Application ID pública"
-                addActionListener { configureDiscord() }
+            add(JButton("Ajustes").apply {
+                addActionListener { menu.show(this, 0, -menu.preferredSize.height) }
             })
-            add(JButton("Importar del celular").apply { addActionListener { importBackup() } })
-            add(JButton("Contacto").apply { addActionListener { showContact() } })
-            add(theme)
         }
         add(footer, BorderLayout.SOUTH)
+    }
+
+    /** Espacio, Ctrl+flechas y Ctrl+F. No actúan mientras se escribe o hay un botón enfocado. */
+    private fun shortcuts() {
+        java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e ->
+            val focus = e.component
+            if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !isFocused) false
+            else if (e.isControlDown && e.keyCode == java.awt.event.KeyEvent.VK_F) {
+                nav.elements.toList().firstOrNull { it.actionCommand == "Buscar" || it.text == "Buscar" }?.doClick()
+                search.requestFocusInWindow()
+                true
+            } else if (focus is javax.swing.text.JTextComponent) false
+            else if (e.isControlDown && e.keyCode == java.awt.event.KeyEvent.VK_RIGHT) { advance(manual = true); true }
+            else if (e.isControlDown && e.keyCode == java.awt.event.KeyEvent.VK_LEFT) { previous(); true }
+            else if (e.keyCode == java.awt.event.KeyEvent.VK_SPACE && focus !is javax.swing.AbstractButton) {
+                toggle(); true
+            } else false
+        }
     }
 
     private fun importBackup() {
@@ -407,8 +466,10 @@ class Window(
         }
     }
 
-    private fun center() = Card().apply {
-        search.putClientProperty("JTextField.placeholderText", "Canción o artista")
+    private fun center() = Card(tinted = true).apply {
+        search.putClientProperty("JTextField.placeholderText", "¿Qué querés escuchar?")
+        search.putClientProperty("JTextField.leadingIcon", NavIcon("Buscar"))
+        search.putClientProperty("JTextField.showClearButton", true)
         search.preferredSize = Dimension(0, 44)
         val go = JButton("Buscar")
         search.addActionListener { find() }
@@ -416,13 +477,13 @@ class Window(
         searchBar.add(search, BorderLayout.CENTER)
         searchBar.add(go, BorderLayout.EAST)
 
-        heading.font = heading.font.deriveFont(Font.BOLD, 30f)
+        heading.font = heading.font.deriveFont(Font.BOLD, 36f)
         artistCover.preferredSize = Dimension(88, 88)
-        val header = JPanel(BorderLayout(14, 0))
+        val header = JPanel(BorderLayout(14, 0)).apply { isOpaque = false }
         header.add(artistCover, BorderLayout.WEST)
         header.add(heading, BorderLayout.CENTER)
         header.add(actions, BorderLayout.EAST)
-        val top = JPanel(BorderLayout(0, 14))
+        val top = JPanel(BorderLayout(0, 14)).apply { isOpaque = false }
         top.add(header, BorderLayout.NORTH)
         top.add(searchBar, BorderLayout.SOUTH)
 
@@ -437,6 +498,9 @@ class Window(
             override fun mouseExited(e: MouseEvent) { hover = -1; list.repaint() }
         })
         list.cellRenderer = SongRenderer(56 - 8) { list.repaint() }
+        header.components.forEach { (it as? JPanel)?.isOpaque = false }
+        searchBar.isOpaque = false
+        actions.isOpaque = false
         add(top, BorderLayout.NORTH)
         add(JScrollPane(list), BorderLayout.CENTER)
         add(status, BorderLayout.SOUTH)
@@ -684,7 +748,11 @@ class Window(
             artistCover.icon = Covers.get(results.firstOrNull()?.thumbnailUrl, 88) { artistCover.repaint() }
         }
         heading.text = playlist?.name
-            ?: if (home) "Tu música, a mano"
+            ?: if (home) when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+                in 6..11 -> "Buenos días"
+                in 12..19 -> "Buenas tardes"
+                else -> "Buenas noches"
+            }
             else if (section == "Podcasts") openPodcast?.title ?: section
             else if (wrapped) "Tu Wrapped ${Calendar.getInstance().get(Calendar.YEAR)}"
             else if (artistPage) artistName else section
@@ -1109,6 +1177,7 @@ class Window(
                 foreground = UIManager.getColor("Component.accentColor") ?: LIME
             }
             if (l === list && i == hover && !selected) background = hoverColor()
+            if (value is Song && value.url == queue.getOrNull(index)?.url) foreground = LIME
             if (value is Song && value.url == queue.getOrNull(index)?.url)
                 foreground = UIManager.getColor("Component.accentColor") ?: LIME
             return this
