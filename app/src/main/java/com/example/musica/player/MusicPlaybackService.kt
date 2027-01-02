@@ -174,6 +174,12 @@ class MusicPlaybackService : MediaSessionService() {
             scope.launch(Dispatchers.Main) {
                 try {
                     val found = extractor.search("$artist mix")
+                    // La cola pudo cambiar mientras se buscaba
+                    if (player.currentMediaItem?.mediaId != id || player.hasNextMediaItem()) {
+                        tried = null
+                        loading = false
+                        return@launch
+                    }
                     val queued = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toSet()
                     val blocked = com.example.musica.data.Blocked.all(this@MusicPlaybackService)
                     val more = found.filter { it.url !in queued && it.artist.trim().lowercase() !in blocked }.distinctBy { it.url }.take(10).map {

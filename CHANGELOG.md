@@ -2,6 +2,8 @@
 
 ## 1.2 (desde la 1.1)
 
+Incluye correcciones: portadas de PC, página de artista de PC al cambiar rápido, radio automática y playlist de más escuchadas.
+
 ### PC
 1. Interfaz rediseñada, con fondo negro, encabezado con degradado verde y botón de reproducir verde.
 2. Barra lateral con íconos.

@@ -211,7 +211,8 @@ private object Covers {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.fillRoundRect(0, 0, size, size, 10, 10)
         g.composite = java.awt.AlphaComposite.SrcIn
-        g.drawImage(crop.getScaledInstance(size, size, Image.SCALE_SMOOTH), 0, 0, null)
+        // ImageIcon espera a que termine el escalado antes de dibujar
+        g.drawImage(ImageIcon(crop.getScaledInstance(size, size, Image.SCALE_SMOOTH)).image, 0, 0, null)
         g.dispose()
         return ImageIcon(out)
     }
@@ -692,7 +693,9 @@ class Window(
         refresh()
         scope.launch {
             try {
-                showResults(extractor.search(song.artist))
+                val found = extractor.search(song.artist)
+                // Si ya se cambió de pantalla o de artista, no se pisa lo que se ve
+                if (section == "Artista" && artistName == song.artist) showResults(found)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

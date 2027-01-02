@@ -96,7 +96,10 @@ internal fun ExtrasSection() {
     }) { Text("Quitar artistas bloqueados") }
     OutlinedButton(onClick = {
         val known = (library.history.value + library.favorites.value).associateBy { it.url }
-        val top = library.listeningStats.value.sortedByDescending { it.plays }.distinctBy { it.url }.take(30)
+        // Hay una entrada por año: se suman antes de ordenar
+        val top = library.listeningStats.value.groupBy { it.url }.values
+            .sortedByDescending { years -> years.sumOf { it.plays } }.take(30)
+            .map { it.first() }
             .map { known[it.url] ?: com.example.musica.data.extractor.Song(it.url, it.title, it.artist, 0, null) }
         message = if (top.isEmpty()) "Todavía no hay canciones escuchadas" else {
             val name = "Más escuchadas " + java.text.SimpleDateFormat("d/M", java.util.Locale.getDefault())
